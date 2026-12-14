@@ -135,7 +135,7 @@
         '<div class="sb-user" title="' + F.esc(session.name) + '"><span class="avatar">' + F.esc(F.initials(session.name)) + '</span>' +
         '<div class="sb-user-text"><div class="sb-user-name">' + F.esc(session.name) + '</div><div class="sb-user-role">' + F.esc(ED.data.ROLE_LABELS[session.role] || session.role) + '</div></div></div>' +
         '<button type="button" class="sb-collapse" id="sb-collapse" aria-expanded="true" title="Collapse sidebar (Ctrl+B)">' + I.svg('chevronsLeft', 18) + '<span class="sb-label">Collapse</span></button>' +
-        '<div class="sb-label small muted" style="padding:0 10px 4px">Version 5.3.0</div>' +
+        '<div class="sb-label small muted" style="padding:0 10px 4px">Version 5.3.1</div>' +
       '</div>';
   }
 

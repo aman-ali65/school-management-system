@@ -4,7 +4,7 @@
   var cs = document.currentScript;
   var root = cs.dataset.root || '';
   var page = cs.dataset.page;
-  var V = '5.3.0';
+  var V = '5.3.1';
   var core = ['storage', 'format', 'icons', 'theme', 'auth', 'ui', 'components', 'charts', 'blobs', 'data', 'papers', 'money', 'seed', 'wa', 'ocr', 'twofactor', 'shell'];
   var list = core.map(function (n) { return root + 'js/core/' + n + '.js'; });
   if (page) list.push(root + 'js/pages/' + page + '.js');

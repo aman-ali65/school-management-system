@@ -1,10 +1,10 @@
 /* Demo data so every screen has something to show.
    Logins:  super@edudesk.pk / super123 (super admin, all campuses)
-            admin@edudesk.pk / admin123 (Senior Boys + Senior Girls)
-            junior@edudesk.pk / admin123 (Junior Boys + Junior Girls)
+            admin@edudesk.pk / admin123 (Senior Boys), sg@edudesk.pk (Senior Girls),
+            jb@edudesk.pk (Junior Boys), jg@edudesk.pk (Junior Girls) - one admin per campus
             teacher@edudesk.pk / teacher123
             student@edudesk.pk / student123
-            parent: father's CNIC / parent123 (children in two campuses)
+            parent: father's CNIC / parent123 (four children, one in each campus)
 
    Model: every row in "students" is an ENROLLMENT (one child in one batch and one class).
    The same child in two batches has two rows with the same personId, so nothing is lost when a child moves up. */
@@ -82,13 +82,16 @@
     ], 'asg-', 'ses-2026');
     var asg25 = mkAsg([['tch-1', 'cls25-9a', 'sub-3'], ['tch-1', 'cls25-9b', 'sub-3'], ['tch-2', 'cls25-9a', 'sub-1'], ['tch-2', 'cls25-9b', 'sub-1']], 'asg25-', 'ses-2025');
     put('assignments', asg25.concat(asg26));
-    /* father CNIC of per-1 (Ali Raza, 9-A Senior Boys); his sister is in 6-B Junior Girls,
-       so the demo parent sees children in two campuses */
+    /* father CNIC of per-1 (Ali Raza, 9-A Senior Boys); his siblings are in
+       9-B Senior Girls, 6-A Junior Boys and 6-B Junior Girls, so the demo
+       parent sees four children, one in each campus */
     var demoParentCnic = '35202-' + String(1000000 + 7919).slice(0, 7) + '-2';
     put('users', [
       { id: 'usr-super', name: 'Super Admin', email: 'super@edudesk.pk', passwordHash: hash('super123'), role: 'superadmin', status: 'active' },
-      { id: 'usr-admin', name: 'School Admin', email: 'admin@edudesk.pk', passwordHash: hash('admin123'), role: 'admin', campusIds: ['cmp-sb', 'cmp-sg'], status: 'active' },
-      { id: 'usr-admin-junior', name: 'Junior Campuses Admin', email: 'junior@edudesk.pk', passwordHash: hash('admin123'), role: 'admin', campusIds: ['cmp-jb', 'cmp-jg'], status: 'active' },
+      { id: 'usr-admin', name: 'Senior Boys Admin', email: 'admin@edudesk.pk', passwordHash: hash('admin123'), role: 'admin', campusIds: ['cmp-sb'], status: 'active' },
+      { id: 'usr-admin-sg', name: 'Senior Girls Admin', email: 'sg@edudesk.pk', passwordHash: hash('admin123'), role: 'admin', campusIds: ['cmp-sg'], status: 'active' },
+      { id: 'usr-admin-jb', name: 'Junior Boys Admin', email: 'jb@edudesk.pk', passwordHash: hash('admin123'), role: 'admin', campusIds: ['cmp-jb'], status: 'active' },
+      { id: 'usr-admin-jg', name: 'Junior Girls Admin', email: 'jg@edudesk.pk', passwordHash: hash('admin123'), role: 'admin', campusIds: ['cmp-jg'], status: 'active' },
       { id: 'usr-student', name: 'Ali Raza', email: 'student@edudesk.pk', passwordHash: hash('student123'), role: 'student', personId: 'per-1', status: 'active' },
       { id: 'usr-parent', name: 'Mr. Raza', email: '', cnic: demoParentCnic, passwordHash: hash('parent123'), role: 'parent', status: 'active' }
     ].concat(teachers.map(function (t, i) { return { id: 'usr-' + (i + 1), name: t.name, email: t.email, passwordHash: hash('teacher123'), role: 'teacher', teacherId: t.id, status: 'active' }; })));
@@ -111,10 +114,20 @@
         parentWhatsapp: '+92 3' + (10 + (n % 40)) + ' 55' + String(1000 + n * 7), dob: '2013-' + pad(1 + (n % 12)) + '-' + pad(1 + (n % 27)),
         address: 'House ' + (10 + n) + ', Model Town, Lahore', feePlanId: 'fp-0' });
     });
-    /* Ayesha Raza (Junior Girls) is Ali Raza's sister: same father CNIC */
+    /* Demo parent's four children, one per campus, all sharing the father CNIC:
+       Ali Raza 9-A Senior Boys, Mahnoor Raza 9-B Senior Girls,
+       Usman Raza 6-A Junior Boys, Ayesha Raza 6-B Junior Girls */
+    [['Mahnoor Raza', 'female', '2010-05-14'], ['Usman Raza', 'male', '2013-09-02']].forEach(function (x, i) {
+      var n = 43 + i;
+      persons.push({ personId: 'per-' + n, name: x[0], gender: x[1], parentName: persons[0].parentName,
+        fatherCnic: persons[0].fatherCnic, bForm: '35202-' + String(2000000 + n * 104729).slice(0, 7) + '-' + (n % 9 + 1),
+        parentWhatsapp: persons[0].parentWhatsapp, dob: x[2],
+        address: persons[0].address, feePlanId: 'fp-1' });
+    });
     persons[37].fatherCnic = persons[0].fatherCnic;
     persons[37].parentName = persons[0].parentName;
     persons[37].parentWhatsapp = persons[0].parentWhatsapp;
+    persons[37].feePlanId = 'fp-1';
     function enroll(id, p, classId, sessionId, roll) {
       return Object.assign({}, p, { id: id, classId: classId, sessionId: sessionId, campusId: classCampus[classId] || '', rollNo: pad(roll), status: 'active', admissionDate: sessionId === 'ses-2025' ? '2025-04-01' : '2026-04-01' });
     }
@@ -130,6 +143,8 @@
       students26.push(enroll('stu-' + (25 + j), persons[32 + j], 'cls-6a', 'ses-2026', j + 1));  /* Junior Boys 6-A */
       students26.push(enroll('stu-' + (30 + j), persons[37 + j], 'cls-6b', 'ses-2026', j + 1));  /* Junior Girls 6-B */
     }
+    students26.push(enroll('stu-35', persons[42], 'cls-9b', 'ses-2026', 9));   /* Mahnoor Raza, Senior Girls */
+    students26.push(enroll('stu-36', persons[43], 'cls-6a', 'ses-2026', 6));   /* Usman Raza, Junior Boys */
     students26.sort(function (a, b) { return Number(a.id.slice(4)) - Number(b.id.slice(4)); });
     var students = students25.concat(students26);
     put('students', students);
@@ -253,7 +268,7 @@
       if (paid === 'all') paid = total;
       var inv = { id: 'inv-' + (++iid), studentId: s.id, month: month, items: items, gross: gross, discount: disc, fine: 0, total: total, paid: paid, dueDate: due || month + '-10', status: paid >= total ? 'paid' : paid > 0 ? 'partial' : 'unpaid' };
       invoices.push(inv);
-      if (paid > 0) payments.push({ id: 'pay-' + (++pid), invoiceId: inv.id, studentId: s.id, amount: paid, method: methods[pid % 4], date: month + '-' + pad(2 + (pid % 8)), receivedBy: 'School Admin', receiptNo: 'RC-' + String(1000 + pid) });
+      if (paid > 0) payments.push({ id: 'pay-' + (++pid), invoiceId: inv.id, studentId: s.id, amount: paid, method: methods[pid % 4], date: month + '-' + pad(2 + (pid % 8)), receivedBy: 'Senior Boys Admin', receiptNo: 'RC-' + String(1000 + pid) });
     }
     [[lastMonth, 0.7, 0.15], [thisMonth, 0.4, 0.1]].forEach(function (mm) {
       students26.forEach(function (s) {
@@ -265,7 +280,7 @@
     invoice(students25[0], oldMonth, 0); invoice(students25[2], oldMonth, 1500); invoice(students25[4], oldMonth, 0);
     /* spread some of this month's payments over today/yesterday with different
        receivers, so the Daily collection view has demo data */
-    var receivers = ['School Admin', 'Junior Campuses Admin', 'Super Admin'];
+    var receivers = ['Senior Boys Admin', 'Senior Girls Admin', 'Junior Boys Admin', 'Junior Girls Admin'];
     var recentPays = payments.filter(function (x) { return F.monthKey(x.date) === thisMonth; });
     recentPays.forEach(function (x, i) {
       if (x.date > today) x.date = today;
@@ -300,18 +315,18 @@
 
     /* ---- communication ---- */
     put('announcements', [
-      { id: 'ann-1', title: 'Parent-teacher meeting', body: 'The parent-teacher meeting will be held on Saturday at 10:00 AM in the main hall. Please attend.', audience: 'all', createdBy: 'usr-admin', createdByName: 'School Admin', createdAt: F.addDays(today, -3) + 'T09:00:00.000Z' },
+      { id: 'ann-1', title: 'Parent-teacher meeting', body: 'The parent-teacher meeting will be held on Saturday at 10:00 AM in the main hall. Please attend.', audience: 'all', createdBy: 'usr-admin', createdByName: 'Senior Boys Admin', createdAt: F.addDays(today, -3) + 'T09:00:00.000Z' },
       { id: 'ann-2', title: 'Mid-term results', body: 'Mid-term results for class 9-A are published. Please review your marks.', audience: 'cls-9a', createdBy: 'usr-1', createdByName: 'Bilal Ahmed', createdAt: F.addDays(today, -1) + 'T11:30:00.000Z' }
     ]);
     put('messageTemplates', Object.keys(ED.wa.DEFAULT_TEMPLATES).map(function (k, i) { return { id: 'mt-' + (i + 1), type: k, text: ED.wa.DEFAULT_TEMPLATES[k] }; }));
     put('sendHistory', [
       { id: 'wh-1', studentId: 'stu-4', studentName: 'Zainab Noor', number: students26[3].parentWhatsapp, type: 'absent', message: 'Assalam o Alaikum Mr. Noor, Zainab Noor (9-A) was absent from school.', status: 'queued', createdBy: 'usr-1', createdByName: 'Bilal Ahmed', at: F.addDays(today, -2) + 'T10:00:00.000Z' },
-      { id: 'wh-2', studentId: 'stu-9', studentName: 'Danish Ahmad', number: students26[8].parentWhatsapp, type: 'fee', message: 'Assalam o Alaikum Mr. Ahmad, fee reminder for Danish Ahmad (9-B).', status: 'queued', createdBy: 'usr-admin', createdByName: 'School Admin', at: F.addDays(today, -1) + 'T12:15:00.000Z' }
+      { id: 'wh-2', studentId: 'stu-9', studentName: 'Danish Ahmad', number: students26[8].parentWhatsapp, type: 'fee', message: 'Assalam o Alaikum Mr. Ahmad, fee reminder for Danish Ahmad (9-B).', status: 'queued', createdBy: 'usr-admin', createdByName: 'Senior Boys Admin', at: F.addDays(today, -1) + 'T12:15:00.000Z' }
     ]);
     put('auditLog', [
-      { id: 'au-1', userId: 'usr-admin', userName: 'School Admin', role: 'admin', action: 'publish', entity: 'results', summary: 'Published Mid-term results for class 9-A Mathematics', at: F.addDays(today, -20) + 'T14:00:00.000Z' },
-      { id: 'au-2', userId: 'usr-admin', userName: 'School Admin', role: 'admin', action: 'create', entity: 'fees', summary: 'Generated fee invoices for ' + F.monthLabel(thisMonth), at: F.addDays(today, -13) + 'T09:30:00.000Z' },
-      { id: 'au-3', userId: 'usr-admin', userName: 'School Admin', role: 'admin', action: 'pay', entity: 'salary', summary: 'Paid salaries for ' + F.monthLabel(lastMonth), at: lastMonth + '-28T16:00:00.000Z' },
+      { id: 'au-1', userId: 'usr-admin', userName: 'Senior Boys Admin', role: 'admin', action: 'publish', entity: 'results', summary: 'Published Mid-term results for class 9-A Mathematics', at: F.addDays(today, -20) + 'T14:00:00.000Z' },
+      { id: 'au-2', userId: 'usr-admin', userName: 'Senior Boys Admin', role: 'admin', action: 'create', entity: 'fees', summary: 'Generated fee invoices for ' + F.monthLabel(thisMonth), at: F.addDays(today, -13) + 'T09:30:00.000Z' },
+      { id: 'au-3', userId: 'usr-admin', userName: 'Senior Boys Admin', role: 'admin', action: 'pay', entity: 'salary', summary: 'Paid salaries for ' + F.monthLabel(lastMonth), at: lastMonth + '-28T16:00:00.000Z' },
       { id: 'au-4', userId: 'usr-1', userName: 'Bilal Ahmed', role: 'teacher', action: 'update', entity: 'attendance', summary: 'Marked attendance for class 9-A', at: today + 'T08:40:00.000Z' }
     ]);
     put('trash', []);
@@ -377,7 +392,7 @@
     S._writeList('users', users);
   }
 
-  /* New modules (e.g. Promotion in 5.3.0) gain their default permission rows
+  /* New modules (e.g. Promotion in 5.3.1) gain their default permission rows
      on existing saved data too; rows the super admin already changed are kept. */
   function ensurePermissionRows() {
     var S = ED.storage, now = new Date().toISOString();
@@ -393,7 +408,7 @@
   }
 
 
-  /* Existing saved data (pre-5.3.0) has no named monthly tests or demo papers:
+  /* Existing saved data (pre-5.3.1) has no named monthly tests or demo papers:
      add published Monthly Test exams + marks once, without touching anything else. */
   function ensureMonthlyDemo() {
     var S = ED.storage, F = ED.fmt, now = new Date().toISOString();
@@ -453,7 +468,7 @@
     if (!pays.length) return;
     var hasRecent = pays.some(function (x) { return x.date === today || x.date === yesterday; });
     if (!hasRecent) {
-      var receivers = ['School Admin', 'Junior Campuses Admin', 'Super Admin'];
+      var receivers = ['Senior Boys Admin', 'Senior Girls Admin', 'Junior Boys Admin', 'Junior Girls Admin'];
       var sorted = pays.slice().sort(function (a, b) { return b.date.localeCompare(a.date); }).slice(0, 9);
       var ids = {}; sorted.forEach(function (x, i) { ids[x.id] = i; });
       pays = pays.map(function (x) {
@@ -466,17 +481,95 @@
     try { localStorage.setItem('edudesk:daily-payments-demo', '1'); } catch (e) {}
   }
 
+
+  /* 5.3.1 demo roles on existing saved data: one admin per campus and the
+     demo parent's four children (one per campus). Idempotent; customised
+     assignments are left alone, the old combined junior@ admin is kept. */
+  function ensureCampusRoles() {
+    var S = ED.storage, F = ED.fmt, hash = ED.auth.hash, now = new Date().toISOString();
+    var campuses = S._readList('campuses'), users = S._readList('users');
+    if (!campuses.length || !users.length) return;
+    var changed = false;
+    [['usr-admin-sg', 'Senior Girls Admin', 'sg@edudesk.pk', 'cmp-sg'],
+     ['usr-admin-jb', 'Junior Boys Admin', 'jb@edudesk.pk', 'cmp-jb'],
+     ['usr-admin-jg', 'Junior Girls Admin', 'jg@edudesk.pk', 'cmp-jg']].forEach(function (a) {
+      if (!campuses.some(function (c) { return c.id === a[3]; })) return;
+      if (users.some(function (u) { return u.id === a[0] || (u.email && u.email.toLowerCase() === a[2]); })) return;
+      users.push({ id: a[0], name: a[1], email: a[2], passwordHash: hash('admin123'), role: 'admin',
+        campusIds: [a[3]], status: 'active', createdAt: now, updatedAt: now });
+      changed = true;
+    });
+    /* untouched seed default only: admin@ covering Senior Boys + Senior Girls
+       becomes Senior Boys only, now that Senior Girls has its own admin */
+    users = users.map(function (u) {
+      var ids = (u.campusIds || []).slice().sort().join(',');
+      if (u.email && u.email.toLowerCase() === 'admin@edudesk.pk' && ids === 'cmp-sb,cmp-sg') {
+        changed = true;
+        return Object.assign({}, u, { campusIds: ['cmp-sb'], updatedAt: now });
+      }
+      return u;
+    });
+    if (changed) S._writeList('users', users);
+
+    /* siblings for the demo parent in Senior Girls and Junior Boys */
+    var parent = users.filter(function (u) { return u.role === 'parent' && u.cnic; })[0];
+    var students = S._readList('students'), classes = S._readList('classes');
+    if (!parent || !students.length || !classes.length) return;
+    var digits = function (x) { return String(x || '').replace(/\D/g, ''); };
+    var kids = students.filter(function (x) { return digits(x.fatherCnic) === digits(parent.cnic); });
+    if (!kids.length) return;
+    var active = '';
+    try { active = (JSON.parse(localStorage.getItem('edudesk:settings')) || {}).activeSessionId || ''; } catch (e) {}
+    var base = kids.filter(function (x) { return x.sessionId === active; })[0] || kids[0];
+    var haveCampus = {};
+    kids.forEach(function (x) { if (x.sessionId === base.sessionId) haveCampus[x.campusId] = 1; });
+    var added = [];
+    [['stu-35', 'per-43', 'Mahnoor Raza', 'female', '2010-05-14', 'cmp-sg'],
+     ['stu-36', 'per-44', 'Usman Raza', 'male', '2013-09-02', 'cmp-jb']].forEach(function (x) {
+      if (haveCampus[x[5]]) return;
+      if (students.some(function (y) { return y.id === x[0] || y.personId === x[1]; })) return;
+      var cls = classes.filter(function (c) { return c.campusId === x[5] && c.sessionId === base.sessionId; })[0];
+      if (!cls) return;
+      var rolls = students.filter(function (y) { return y.classId === cls.id; })
+        .map(function (y) { return parseInt(y.rollNo, 10) || 0; });
+      var roll = (rolls.length ? Math.max.apply(null, rolls) : 0) + 1;
+      var row = Object.assign({}, base, { id: x[0], personId: x[1], name: x[2], gender: x[3], dob: x[4],
+        bForm: '', classId: cls.id, campusId: x[5], rollNo: roll < 10 ? '0' + roll : '' + roll,
+        status: 'active', admissionDate: F.today(), createdAt: now, updatedAt: now });
+      delete row.promotedFrom;
+      students.push(row); added.push(row);
+    });
+    if (!added.length) return;
+    S._writeList('students', students);
+    /* a current-month invoice each, from the class fee heads, so the parent
+       fees view shows all four children */
+    var heads = S._readList('feeStructures'), invoices = S._readList('feeInvoices');
+    var month = F.monthKey(F.today()), invChanged = false;
+    added.forEach(function (row) {
+      if (invoices.some(function (i) { return i.studentId === row.id && i.month === month; })) return;
+      var items = heads.filter(function (h) { return h.classId === row.classId && h.frequency === 'monthly'; })
+        .map(function (h) { return { head: h.headName, amount: h.amount }; });
+      if (!items.length) return;
+      var gross = items.reduce(function (a, b) { return a + b.amount; }, 0);
+      invoices.push({ id: 'inv-' + row.id + '-' + month, studentId: row.id, month: month, items: items,
+        gross: gross, discount: 0, fine: 0, total: gross, paid: 0, dueDate: month + '-10',
+        status: 'unpaid', createdAt: now, updatedAt: now });
+      invChanged = true;
+    });
+    if (invChanged) S._writeList('feeInvoices', invoices);
+  }
+
   window.ED = window.ED || {};
   ED.seed = {
     VERSION: VERSION,
     ensure: function () {
       var v = localStorage.getItem(FLAG);
-      if (v === VERSION) { ensurePermissionRows(); ensureMonthlyDemo(); ensureDailyPayments(); return Promise.resolve(); }
+      if (v === VERSION) { ensurePermissionRows(); ensureMonthlyDemo(); ensureDailyPayments(); ensureCampusRoles(); return Promise.resolve(); }
       if (v === '2') { migrate2to3(); migrate3to4(); migrate4to5(); localStorage.setItem(FLAG, VERSION); }
       else if (v === '3') { migrate3to4(); migrate4to5(); localStorage.setItem(FLAG, VERSION); }
       else if (v === '4') { migrate4to5(); localStorage.setItem(FLAG, VERSION); }
       else build();
-      ensurePermissionRows(); ensureMonthlyDemo(); ensureDailyPayments();
+      ensurePermissionRows(); ensureMonthlyDemo(); ensureDailyPayments(); ensureCampusRoles();
       return Promise.resolve();
     },
     reset: function () {

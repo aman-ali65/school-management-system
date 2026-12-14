@@ -6,13 +6,19 @@ Double-click `index.html`. No server, no build. Everything is saved in the brows
 | Role | Login | Password | Sees |
 | --- | --- | --- | --- |
 | Super Admin | super@edudesk.pk | super123 | All 4 campuses, permission matrix |
-| Admin | admin@edudesk.pk | admin123 | Senior Boys + Senior Girls |
-| Admin (junior) | junior@edudesk.pk | admin123 | Junior Boys + Junior Girls |
+| Admin (Senior Boys) | admin@edudesk.pk | admin123 | Senior Boys only |
+| Admin (Senior Girls) | sg@edudesk.pk | admin123 | Senior Girls only |
+| Admin (Junior Boys) | jb@edudesk.pk | admin123 | Junior Boys only |
+| Admin (Junior Girls) | jg@edudesk.pk | admin123 | Junior Girls only |
 | Teacher | teacher@edudesk.pk | teacher123 (also ayesha@, sana@, imran@, fatima@edudesk.pk) | Own classes, current batch |
 | Student | student@edudesk.pk | student123 | Only own record |
-| Parent | Father CNIC 35202-1007919-2 | parent123 | Both children (Senior Boys + Junior Girls) |
+| Parent | Father CNIC 35202-1007919-2 | parent123 | Four children, one in each campus |
 
 "Reset demo data" is on the login page and in Admin > Backup.
+
+## What changed in version 5.3.1 (demo roles)
+- **One admin per campus** in the demo data: Senior Boys (admin@), Senior Girls (sg@), Junior Boys (jb@) and Junior Girls (jg@), each seeing only their own campus. The super admin stays a single account above all campuses and can still assign an admin extra campuses in Permissions. Existing saved data gains the new campus admins automatically (the old combined junior@ admin is kept, and a customised admin@ assignment is not overwritten).
+- **Demo parent has four children**, one in each campus (Ali Raza 9-A Senior Boys, Mahnoor Raza 9-B Senior Girls, Usman Raza 6-A Junior Boys, Ayesha Raza 6-B Junior Girls), so the parent portal shows all four campuses under one CNIC login. Existing saved data gains the two extra siblings automatically, once.
 
 ## What changed in version 5.3.0 (award sheet, daily fees, fingerprint, thermal, 2FA, audit)
 - **Award sheet** (Admin > Results > Award sheet): pick campus, batch, class and a named exam (e.g. Monthly Test - September), tick the students, and generate the position sheet: subject marks, total, percent, grade, position (equal totals share a position) and class average. Sort by position or roll number, include unpublished exams if needed (status shown), and print with school/campus/class/exam header and Class Teacher + Principal signature lines. Generating is audit-logged.
