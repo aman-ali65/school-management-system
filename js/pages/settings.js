@@ -3,7 +3,7 @@
   if (!session) return;
   var S = ED.storage, F = ED.fmt, U = ED.ui, I = ED.icons, h = F.esc, A = ED.audit, D = ED.data;
   var st = await D.settings(), d;
-  async function fetchAll() { d = await D.load(['sessions', 'holidays', 'classes']); }
+  async function fetchAll() { d = await D.load(['sessions', 'holidays', 'classes', 'campuses', 'students']); }
   await fetchAll();
   async function saveSettings(patch, msg, what) {
     st = Object.assign({}, st, patch, patch.permissions ? { permissions: Object.assign({}, st.permissions, patch.permissions) } : {});
@@ -15,11 +15,18 @@
   document.getElementById('content').innerHTML = U.pageHead('Settings', 'School details, session, teacher permissions and the rules used for fines and deductions.') +
     '<div class="grid-2"><div class="stack">' +
     '<section class="card card-pad stack"><h3>School details</h3><div class="field"><label for="s-name">School name</label><input class="input" id="s-name" value="' + h(st.schoolName) + '"></div><div class="field"><label for="s-addr">Address</label><input class="input" id="s-addr" value="' + h(st.address) + '"></div><div class="field"><label for="s-phone">Phone</label><input class="input" id="s-phone" value="' + h(st.phone) + '"></div><button type="button" class="btn btn-primary" id="s-save" style="align-self:flex-start">Save details</button></section>' +
+    '<section class="card card-pad stack"><h3>Printing</h3><div class="field"><label for="s-thermal">Thermal receipt width</label><select class="select" id="s-thermal"><option value="80"' + (Number(st.thermalWidth) === 58 ? '' : ' selected') + '>80 mm (standard)</option><option value="58"' + (Number(st.thermalWidth) === 58 ? ' selected' : '') + '>58 mm (small)</option></select><span class="hint">Used by Fees &gt; Thermal receipt / Thermal invoice. Demo layout; real output depends on the printer.</span></div></section>' +
+    '<section class="card card-pad" id="s-twofactor"></section>' +
     '<section class="card card-pad"><h3 style="margin-bottom:4px">Teacher permissions</h3>' + switchRow('p-add', 'Teachers can add and edit students', 'Only in their own classes.', st.permissions.teacherCanAddStudents) + switchRow('p-pub', 'Teachers can publish results', 'Otherwise only the admin publishes.', st.permissions.teacherCanPublish) + switchRow('p-msg', 'Teachers can message parents', 'WhatsApp messages for their own classes.', st.permissions.teacherCanMessage) + '</section>' +
     '<section class="card card-pad stack"><h3>Rules for attendance, fines and salary</h3><div class="form-grid"><div class="field"><label for="r-att">Low attendance limit (%)</label><input class="input" id="r-att" type="number" min="1" max="100" value="' + st.attendanceThreshold + '"></div><div class="field"><label for="r-fine">Late fee fine per day (Rs)</label><input class="input" id="r-fine" type="number" min="0" value="' + st.lateFinePerDay + '"></div><div class="field"><label for="r-div">Salary days in a month</label><input class="input" id="r-div" type="number" min="20" max="31" value="' + st.absentDeductionDivisor + '"></div><div class="field"><label for="r-late">Deduction per late arrival (Rs)</label><input class="input" id="r-late" type="number" min="0" value="' + st.lateDeduction + '"></div></div><button type="button" class="btn btn-primary" id="r-save" style="align-self:flex-start">Save rules</button></section></div>' +
-    '<div class="stack"><section class="card"><div class="card-head"><h3>Batches</h3><button type="button" class="btn btn-secondary btn-sm" id="ses-add">Start new batch</button></div><div id="ses-tbl"></div></section>' +
+    '<div class="stack"><section class="card"><div class="card-head"><h3>Campuses</h3><button type="button" class="btn btn-secondary btn-sm" id="cmp-add">Add campus</button></div><div id="cmp-tbl"></div></section>' +
+    '<section class="card"><div class="card-head"><h3>Batches</h3><button type="button" class="btn btn-secondary btn-sm" id="ses-add">Start new batch</button></div><div id="ses-tbl"></div></section>' +
     '<section class="card"><div class="card-head"><h3>Holidays</h3><button type="button" class="btn btn-secondary btn-sm" id="hol-add">Add holiday</button></div><div id="hol-tbl"></div></section></div></div>';
 
+  ED.twoFactor.render(document.getElementById('s-twofactor'), session);
+  document.getElementById('s-thermal').addEventListener('change', function (e) {
+    saveSettings({ thermalWidth: Number(e.target.value) }, 'Thermal width saved', 'Thermal receipt width set to ' + e.target.value + 'mm');
+  });
   document.getElementById('s-save').addEventListener('click', function () {
     var n = document.getElementById('s-name').value.trim(); if (!n) return U.toast('School name is required.', 'danger');
     saveSettings({ schoolName: n, address: document.getElementById('s-addr').value.trim(), phone: document.getElementById('s-phone').value.trim() }, 'School details saved', 'Updated school details');
@@ -31,6 +38,39 @@
     var v = { attendanceThreshold: Number(document.getElementById('r-att').value), lateFinePerDay: Number(document.getElementById('r-fine').value), absentDeductionDivisor: Number(document.getElementById('r-div').value), lateDeduction: Number(document.getElementById('r-late').value) };
     if (!(v.attendanceThreshold >= 1 && v.attendanceThreshold <= 100) || v.lateFinePerDay < 0 || !(v.absentDeductionDivisor >= 20 && v.absentDeductionDivisor <= 31) || v.lateDeduction < 0) return U.toast('Please enter valid numbers.', 'danger');
     saveSettings(v, 'Rules saved', 'Updated attendance, fine and salary rules');
+  });
+
+  function campusRows() {
+    return d.campuses.map(function (c) {
+      return Object.assign({}, c, {
+        classes: d.classes.filter(function (x) { return x.campusId === c.id; }).length,
+        kids: d.students.filter(function (x) { return x.campusId === c.id && x.sessionId === st.activeSessionId && x.status === 'active'; }).length
+      });
+    });
+  }
+  var cmpTbl = U.table(document.getElementById('cmp-tbl'), {
+    rows: campusRows(), pageSize: 8,
+    columns: [{ key: 'name', label: 'Campus' }, { key: 'classes', label: 'Classes', num: true }, { key: 'kids', label: 'Students (current batch)', num: true }],
+    actions: [
+      { id: 'ren', label: 'Rename campus', icon: 'settings', onClick: async function (r) {
+        var v = await U.form({ title: 'Rename campus', value: { name: r.name }, fields: [{ name: 'name', label: 'Campus name', required: true, full: true }],
+          validate: function (x) { return d.campuses.some(function (o) { return o.id !== r.id && o.name.toLowerCase() === x.name.toLowerCase(); }) ? 'That campus name already exists.' : null; } });
+        if (!v) return;
+        await S.update('campuses', r.id, { name: v.name });
+        A.log('update', 'settings', 'Renamed campus ' + r.name + ' to ' + v.name);
+        U.toast('Campus renamed', 'success'); await fetchAll(); cmpTbl.setRows(campusRows(), true);
+      } }
+    ],
+    empty: { icon: 'school', title: 'No campuses', message: '' }
+  });
+  document.getElementById('cmp-add').addEventListener('click', async function () {
+    var v = await U.form({ title: 'Add campus', submitLabel: 'Add campus', fields: [{ name: 'name', label: 'Campus name', required: true, full: true, placeholder: 'e.g. Senior Boys' }],
+      validate: function (x) { return d.campuses.some(function (o) { return o.name.toLowerCase() === x.name.toLowerCase(); }) ? 'That campus name already exists.' : null; } });
+    if (!v) return;
+    await S.insert('campuses', { name: v.name });
+    A.log('create', 'settings', 'Added campus ' + v.name);
+    U.toast('Campus ' + v.name + ' added. Assign it to an admin from Permissions.', 'success');
+    await fetchAll(); cmpTbl.setRows(campusRows(), true);
   });
 
   async function batchRows() {
@@ -71,7 +111,7 @@
       var x = await D.load(['classes', 'assignments', 'feeStructures']);
       for (var i = 0; i < x.classes.length; i++) {
         var c = x.classes[i]; if (c.sessionId !== cur.id) continue;
-        var nc = await S.insert('classes', { name: c.name, section: c.section, classTeacherId: c.classTeacherId || '', sessionId: batch.id }); copied++;
+        var nc = await S.insert('classes', { name: c.name, section: c.section, classTeacherId: c.classTeacherId || '', sessionId: batch.id, campusId: c.campusId || '' }); copied++;
         for (var a = 0; a < x.assignments.length; a++) if (x.assignments[a].classId === c.id) await S.insert('assignments', { classId: nc.id, teacherId: x.assignments[a].teacherId, subjectId: x.assignments[a].subjectId, sessionId: batch.id });
         for (var f = 0; f < x.feeStructures.length; f++) if (x.feeStructures[f].classId === c.id) await S.insert('feeStructures', { classId: nc.id, headName: x.feeStructures[f].headName, amount: x.feeStructures[f].amount, frequency: x.feeStructures[f].frequency });
       }

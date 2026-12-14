@@ -1,17 +1,18 @@
 (async function () {
   var session = await ED.shell.init({ role: 'admin', active: 'teachers' });
   if (!session) return;
-  var S = ED.storage, F = ED.fmt, U = ED.ui, h = F.esc, A = ED.audit, hash = ED.auth.hash;
+  var S = ED.storage, F = ED.fmt, U = ED.ui, h = F.esc, A = ED.audit, hash = ED.auth.hash, D = ED.data;
+  var ctx = await D.context(session);
   var d;
-  async function fetchAll() { d = await ED.data.load(['teachers', 'users', 'assignments', 'classes', 'salaries']); }
+  async function fetchAll() { d = await ED.data.load(['teachers', 'users', 'assignments', 'classes', 'salaries', 'campuses']); ctx = await D.context(session); }
   await fetchAll();
   document.getElementById('content').innerHTML = U.pageHead('Teachers', 'Add teachers, give them a login and manage their status.', U.btn('Add teacher', { variant: 'primary', icon: 'plus', id: 'add' })) + '<section class="card" id="tbl"></section>';
 
   function rows() {
-    return d.teachers.map(function (t) {
+    return d.teachers.filter(function (t) { return ctx.selectedCampusId === 'all' || !t.campusId || t.campusId === ctx.selectedCampusId; }).map(function (t) {
       var mine = d.assignments.filter(function (a) { return a.teacherId === t.id; });
       var classes = mine.map(function (a) { return F.className(d.map.classes[a.classId]); }).filter(function (x, i, arr) { return arr.indexOf(x) === i; });
-      return { id: t.id, t: t, name: t.name, phone: t.phone, email: t.email, classes: classes.join(', ') || 'None', count: mine.length, salary: t.baseSalary || 0, status: t.status, selfEdit: !!t.canEditProfile };
+      return { id: t.id, t: t, name: t.name, phone: t.phone, email: t.email, campus: (d.map.campuses[t.campusId] || {}).name || '-', classes: classes.join(', ') || 'None', count: mine.length, salary: t.baseSalary || 0, status: t.status, selfEdit: !!t.canEditProfile };
     });
   }
   var tbl = U.table(document.getElementById('tbl'), {
@@ -19,6 +20,7 @@
     columns: [
       { key: 'name', label: 'Teacher', render: function (r) { return '<div class="cell-main">' + U.avatar(r.name) + '<div><div>' + h(r.name) + '</div><div class="cell-sub">' + h(r.email) + '</div></div></div>'; } },
       { key: 'phone', label: 'Phone' },
+      { key: 'campus', label: 'Campus' },
       { key: 'classes', label: 'Classes' },
       { key: 'count', label: 'Assignments', num: true },
       { key: 'salary', label: 'Base salary', num: true, render: function (r) { return F.currency(r.salary); } },
@@ -47,11 +49,12 @@
       { name: 'qualification', label: 'Qualification' },
       { name: 'joiningDate', label: 'Joining date', type: 'date' },
       { name: 'baseSalary', label: 'Base salary (Rs)', type: 'number', min: 0, step: 500, required: true },
+      { name: 'campusId', label: 'Campus', type: 'select', required: true, options: ctx.campuses.map(function (x) { return { value: x.id, label: x.name }; }) },
       { name: 'canEditProfile', label: 'Allow this teacher to edit their own profile (name, phone, qualification)', type: 'checkbox' }
     ];
     if (!t) fields.push({ name: 'password', label: 'Login password', type: 'text', value: 'teacher123', required: true, hint: 'At least 6 characters. The teacher can change it after login.' });
     var v = await U.form({
-      title: t ? 'Edit teacher' : 'Add teacher', value: t || {}, fields: fields, size: 'wide',
+      title: t ? 'Edit teacher' : 'Add teacher', value: t || { campusId: ctx.selectedCampusId !== 'all' ? ctx.selectedCampusId : (ctx.campuses[0] || {}).id }, fields: fields, size: 'wide',
       validate: function (x) {
         if (d.users.some(function (u) { return u.email.toLowerCase() === x.email.toLowerCase() && (!t || u.teacherId !== t.id); })) return { field: 'email', message: 'Another account already uses this email.' };
         if (!t && x.password.length < 6) return { field: 'password', message: 'Password must be at least 6 characters.' };
@@ -61,12 +64,12 @@
     });
     if (!v) return;
     if (t) {
-      await S.update('teachers', t.id, { name: v.name, email: v.email, phone: v.phone, qualification: v.qualification, joiningDate: v.joiningDate, baseSalary: v.baseSalary, canEditProfile: !!v.canEditProfile });
+      await S.update('teachers', t.id, { name: v.name, email: v.email, phone: v.phone, qualification: v.qualification, joiningDate: v.joiningDate, baseSalary: v.baseSalary, campusId: v.campusId, canEditProfile: !!v.canEditProfile });
       var u = d.users.filter(function (x) { return x.teacherId === t.id; })[0];
       if (u) await S.update('users', u.id, { name: v.name, email: v.email });
       A.log('update', 'teacher', 'Updated teacher ' + v.name);
     } else {
-      var row = await S.insert('teachers', { name: v.name, email: v.email, phone: v.phone, qualification: v.qualification, joiningDate: v.joiningDate, baseSalary: v.baseSalary, canEditProfile: !!v.canEditProfile, status: 'active' });
+      var row = await S.insert('teachers', { name: v.name, email: v.email, phone: v.phone, qualification: v.qualification, joiningDate: v.joiningDate, baseSalary: v.baseSalary, campusId: v.campusId, canEditProfile: !!v.canEditProfile, status: 'active' });
       await S.insert('users', { name: v.name, email: v.email, passwordHash: hash(v.password), role: 'teacher', teacherId: row.id, status: 'active' });
       A.log('create', 'teacher', 'Added teacher ' + v.name);
     }

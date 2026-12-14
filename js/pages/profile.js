@@ -17,8 +17,10 @@
     '<div class="grid-2"><section class="card card-pad stack"><h3>Personal details</h3>' + field('p-name', 'Full name', t.name) + field('p-phone', 'Phone', t.phone, { type: 'tel' }) + field('p-qual', 'Qualification', t.qualification) +
     field('p-email', 'Login email (admin only)', t.email, { locked: true }) + field('p-join', 'Joining date (admin only)', F.date(t.joiningDate), { locked: true }) +
     (can ? '<button type="button" class="btn btn-primary" id="p-save" style="align-self:flex-start">Save changes</button>' : '') + '</section>' +
-    '<section class="card card-pad stack"><h3>My classes and subjects</h3>' + (mine.length ? '<ul class="list">' + mine.map(function (a) { return '<li class="list-item"><div class="list-title">Class ' + h(F.className(d.map.classes[a.classId])) + '</div>' + U.badge((d.map.subjects[a.subjectId] || {}).name || '-', 'primary') + '</li>'; }).join('') + '</ul>' : U.empty('classes', 'Nothing assigned yet', 'The admin assigns your classes and subjects.')) + '</section></div>';
+    '<section class="card card-pad stack"><h3>My classes and subjects</h3>' + (mine.length ? '<ul class="list">' + mine.map(function (a) { return '<li class="list-item"><div class="list-title">Class ' + h(F.className(d.map.classes[a.classId])) + '</div>' + U.badge((d.map.subjects[a.subjectId] || {}).name || '-', 'primary') + '</li>'; }).join('') + '</ul>' : U.empty('classes', 'Nothing assigned yet', 'The admin assigns your classes and subjects.')) + '</section></div>' +
+    '<section class="card card-pad" id="p-twofactor" style="margin-top:var(--s3)"></section>';
 
+  ED.twoFactor.render(document.getElementById('p-twofactor'), session);
   var save = document.getElementById('p-save');
   if (save) save.addEventListener('click', async function () {
     var name = document.getElementById('p-name').value.trim(), phone = document.getElementById('p-phone').value.trim();

@@ -31,7 +31,7 @@
     return S.update('paperScans', scan.id, { pages: scan.pages.filter(function (x) { return x !== blobId; }) });
   }
   async function removeAll(scan) { try { await ED.blobs.delMany(scan.pages); } catch (e) {} await S.remove('paperScans', scan.id); }
-  async function pagesOf(scan) { var out = []; for (var i = 0; i < scan.pages.length; i++) { var u = await ED.blobs.get(scan.pages[i]); if (u) out.push(u); } return out; }
+  async function pagesOf(scan) { var out = []; for (var i = 0; i < scan.pages.length; i++) { var p = scan.pages[i]; var u = String(p).indexOf('data:') === 0 ? p : await ED.blobs.get(p); if (u) out.push(u); } return out; }
 
   /* everything the parent page (and the download file) needs */
   async function details(scan) {

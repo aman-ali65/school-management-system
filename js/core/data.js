@@ -6,8 +6,54 @@
     schoolName: 'EduDesk Public School', address: '', phone: '', activeSessionId: 'ses-2026',
     attendanceThreshold: 75, passPercent: 40, lateFinePerDay: 20, absentDeductionDivisor: 26, lateDeduction: 200,
     permissions: { teacherCanAddStudents: false, teacherCanPublish: false, teacherCanMessage: true },
-    whatsapp: { displayName: '', about: '', signature: '', useSignature: false, countryCode: '+92', delaySeconds: 3 }
+    whatsapp: { displayName: '', about: '', signature: '', useSignature: false, countryCode: '+92', delaySeconds: 3 },
+    thermalWidth: 80
   };
+
+  /* Permission-matrix modules. Ids match the sidebar menu ids in shell.js. */
+  var MODULES = [
+    ['dashboard', 'Dashboard'], ['classes', 'Classes and subjects'], ['assignments', 'Assignments'],
+    ['timetable', 'Timetable'], ['students', 'Students'], ['promotion', 'Promotion'], ['teachers', 'Teachers'],
+    ['attendance', 'Mark attendance'], ['fingerprint', 'Fingerprint attendance'], ['attendance-reports', 'Attendance reports'],
+    ['results', 'Results'], ['award-sheet', 'Award sheet'], ['grading', 'Grading'], ['fees', 'Fees'], ['salary', 'Salary'],
+    ['expenses', 'Expenses'], ['analytics', 'Analytics'], ['announcements', 'Announcements'],
+    ['whatsapp', 'WhatsApp connection'], ['whatsapp-history', 'WhatsApp history'],
+    ['settings', 'Settings'], ['audit-log', 'Audit log'], ['restore', 'Restore deleted'],
+    ['backup', 'Backup'], ['permissions', 'Permissions']
+  ];
+  var ROLE_LABELS = { superadmin: 'Super Admin', admin: 'Admin', teacher: 'Teacher', student: 'Student', parent: 'Parent' };
+  /* Default matrix. The super admin is not stored: always full access.
+     Each entry: module -> [view, create, edit, delete]. Unlisted = no access. */
+  var PERM_DEFAULTS = {
+    admin: 'all-except-permissions',
+    teacher: {
+      dashboard: [1, 0, 0, 0], classes: [1, 0, 0, 0], assignments: [1, 0, 0, 0], timetable: [1, 0, 0, 0],
+      students: [1, 0, 0, 0], attendance: [1, 1, 1, 0], fingerprint: [1, 1, 1, 0], 'attendance-reports': [1, 0, 0, 0],
+      results: [1, 1, 1, 0], analytics: [1, 0, 0, 0], announcements: [1, 1, 1, 0]
+    },
+    student: {
+      dashboard: [1, 0, 0, 0], assignments: [1, 0, 0, 0], timetable: [1, 0, 0, 0],
+      attendance: [1, 0, 0, 0], results: [1, 0, 0, 0], fees: [1, 0, 0, 0], announcements: [1, 0, 0, 0]
+    },
+    parent: {
+      dashboard: [1, 0, 0, 0], attendance: [1, 0, 0, 0], results: [1, 0, 0, 0],
+      fees: [1, 0, 0, 0], announcements: [1, 0, 0, 0]
+    }
+  };
+  function defaultRolePermissions() {
+    var rows = [];
+    ['admin', 'teacher', 'student', 'parent'].forEach(function (role) {
+      MODULES.forEach(function (m) {
+        var d = PERM_DEFAULTS[role];
+        var v = d === 'all-except-permissions'
+          ? (m[0] === 'permissions' ? [0, 0, 0, 0] : [1, 1, 1, 1])
+          : (d[m[0]] || [0, 0, 0, 0]);
+        rows.push({ id: 'rp-' + role + '-' + m[0], role: role, module: m[0],
+          view: !!v[0], create: !!v[1], edit: !!v[2], delete: !!v[3] });
+      });
+    });
+    return rows;
+  }
 
   function settings() {
     return S.getObject('settings', {}).then(function (s) {
@@ -36,24 +82,100 @@
     });
   }
 
-  /* Who is logged in and what they may touch. A teacher only reaches the classes and subjects
-     assigned to them in the CURRENT batch. The admin reaches every batch (pages offer a batch filter). */
+  /* Who is logged in and what they may touch.
+     - Super admin: every campus, may view "all" or one campus (topbar switcher).
+     - Admin: only the campuses the super admin assigned; views one at a time.
+     - Teacher: classes/subjects assigned in the CURRENT batch (unchanged).
+     - Student/parent: only their own / their children's enrollments.
+     ctx.classes and ctx.currentClasses follow the selected campus for admin/super;
+     ctx.allClasses always holds every class (name lookups). */
   function context(session) {
-    return Promise.all([settings(), S.getAll('classes'), S.getAll('assignments'), S.getAll('subjects'), S.getAll('sessions')]).then(function (r) {
+    return Promise.all([settings(), S.getAll('classes'), S.getAll('assignments'), S.getAll('subjects'),
+      S.getAll('sessions'), S.getAll('campuses'), S.getAll('rolePermissions'), S.getAll('users'),
+      S.getAll('teachers'), S.getAll('students')]).then(function (r) {
       var st = r[0], classes = r[1], allAsg = r[2], subjects = r[3], batches = r[4];
-      var isAdmin = session.role === 'admin', activeId = st.activeSessionId, names = {};
+      var campuses = r[5], permRows = r[6], users = r[7], teachers = r[8], students = r[9];
+      /* refresh campus/identity fields from the user record so assignment
+         changes apply without re-login, and old sessions keep working */
+      var me = users.filter(function (u) { return u.id === session.userId; })[0];
+      if (me) {
+        session.campusIds = me.campusIds || session.campusIds || [];
+        session.personId = me.personId || session.personId || null;
+        session.cnic = me.cnic || session.cnic || '';
+        session.teacherId = me.teacherId || session.teacherId || null;
+      }
+      var isSuper = session.role === 'superadmin';
+      var isAdmin = isSuper || session.role === 'admin';
+      var activeId = st.activeSessionId, names = {};
       batches.forEach(function (b) { names[b.id] = b.name; });
       F._batch = { active: activeId, names: names };
+      var campusById = {}; campuses.forEach(function (c) { campusById[c.id] = c; });
+      var allCampusIds = campuses.map(function (c) { return c.id; });
+
+      var allowedCampusIds;
+      if (isSuper) allowedCampusIds = allCampusIds.slice();
+      else if (session.role === 'admin') {
+        allowedCampusIds = (session.campusIds || []).filter(function (id) { return campusById[id]; });
+        if (!allowedCampusIds.length) allowedCampusIds = allCampusIds.slice(); /* legacy admin: keep access */
+      } else if (session.role === 'teacher') {
+        var tch = teachers.filter(function (t) { return t.id === session.teacherId; })[0];
+        allowedCampusIds = tch && tch.campusId ? [tch.campusId] : [];
+      } else allowedCampusIds = [];
+
+      var stored = null;
+      try { stored = localStorage.getItem('edudesk:campus'); } catch (e) {}
+      var selectedCampusId;
+      if (isSuper) selectedCampusId = (stored === 'all' || campusById[stored]) ? stored : 'all';
+      else if (session.role === 'admin') selectedCampusId = allowedCampusIds.indexOf(stored) >= 0 ? stored : (allowedCampusIds[0] || 'all');
+      else selectedCampusId = allowedCampusIds[0] || 'all';
+      var inCampus = function (c) { return selectedCampusId === 'all' || !c.campusId || c.campusId === selectedCampusId; };
+
       var isCurrent = function (c) { return !c.sessionId || c.sessionId === activeId; };
       var current = {}; classes.forEach(function (c) { if (isCurrent(c)) current[c.id] = true; });
-      var mine = isAdmin ? allAsg : allAsg.filter(function (a) { return a.teacherId === session.teacherId && current[a.classId]; });
-      var ids = isAdmin ? classes.map(function (c) { return c.id; }) : mine.map(function (a) { return a.classId; }).filter(function (x, i, a) { return a.indexOf(x) === i; });
-      var ownIds = isAdmin ? [] : classes.filter(function (c) { return c.classTeacherId === session.teacherId && isCurrent(c); }).map(function (c) { return c.id; });
+
+      var mine, ids, ownIds = [];
+      if (isAdmin) {
+        var scoped = classes.filter(inCampus);
+        ids = scoped.map(function (c) { return c.id; });
+        mine = allAsg.filter(function (a) { return ids.indexOf(a.classId) >= 0; });
+      } else if (session.role === 'teacher') {
+        mine = allAsg.filter(function (a) { return a.teacherId === session.teacherId && current[a.classId]; });
+        ids = mine.map(function (a) { return a.classId; }).filter(function (x, i, a) { return a.indexOf(x) === i; });
+        ownIds = classes.filter(function (c) { return c.classTeacherId === session.teacherId && isCurrent(c); }).map(function (c) { return c.id; });
+      } else {
+        /* student: own enrollments; parent: children sharing the father CNIC */
+        var mineRows = students.filter(function (x) {
+          if (session.role === 'student') return session.personId && (x.personId || x.id) === session.personId;
+          if (session.role === 'parent') return session.cnic && F.digits(x.fatherCnic) === F.digits(session.cnic);
+          return false;
+        });
+        ids = mineRows.map(function (x) { return x.classId; }).filter(function (x, i, a) { return a.indexOf(x) === i; });
+        mine = [];
+        var seenC = {};
+        mineRows.forEach(function (x) { if (x.campusId && !seenC[x.campusId]) { seenC[x.campusId] = 1; allowedCampusIds.push(x.campusId); } });
+      }
       var viewIds = ids.concat(ownIds.filter(function (x) { return ids.indexOf(x) < 0; }));
       function byIds(list) { return classes.filter(function (c) { return list.indexOf(c.id) >= 0; }); }
+
+      var permMap = {};
+      permRows.forEach(function (p) { permMap[p.role + '|' + p.module] = p; });
+      function can(module, action) {
+        if (isSuper) return true;
+        if (module === 'dashboard' && (!action || action === 'view')) return true;
+        var row = permMap[session.role + '|' + module];
+        return row ? !!row[action || 'view'] : false;
+      }
+
       return {
-        session: session, isAdmin: isAdmin, teacherId: session.teacherId, settings: st, activeId: activeId, batches: batches,
-        classes: byIds(ids), allClasses: classes, currentClasses: classes.filter(isCurrent), subjects: subjects, assignments: mine, classIds: ids,
+        session: session, isAdmin: isAdmin, isSuper: isSuper, teacherId: session.teacherId,
+        settings: st, activeId: activeId, batches: batches,
+        campuses: campuses.filter(function (c) { return allowedCampusIds.indexOf(c.id) >= 0; }),
+        allCampuses: campuses, allowedCampusIds: allowedCampusIds, selectedCampusId: selectedCampusId,
+        campusName: function (id) { return (campusById[id] || {}).name || ''; },
+        can: can,
+        classes: byIds(ids), allClasses: classes,
+        currentClasses: isAdmin ? classes.filter(function (c) { return isCurrent(c) && inCampus(c); }) : classes.filter(isCurrent),
+        subjects: subjects, assignments: mine, classIds: ids,
         viewClasses: byIds(viewIds), viewClassIds: viewIds,
         canAccess: function (classId) { return ids.indexOf(classId) >= 0; },
         canView: function (classId) { return viewIds.indexOf(classId) >= 0; },
@@ -91,13 +213,22 @@
     var t = String(label || '').trim(), m = t.match(/^(\d{1,2})\s*[-\s]?\s*([A-Za-z]\w*)$/) || t.match(/^([A-Za-z]+)\s*[-\s]\s*(\w+)$/);
     return m ? { name: m[1], section: m[2].toUpperCase() } : null;
   }
-  /* Finds class "10-A" inside the batch, or creates it */
-  function resolveClass(batchId, label) {
+  /* Finds class "10-A" inside the batch (and campus, when given), or creates it.
+     New classes land in the campus selected in the topbar switcher when there is one. */
+  function resolveClass(batchId, label, campusId) {
     var p = parseClassLabel(label);
     if (!p) return Promise.resolve(null);
+    if (!campusId) {
+      try { var sel = localStorage.getItem('edudesk:campus'); if (sel && sel !== 'all') campusId = sel; } catch (e) {}
+    }
     return S.getAll('classes').then(function (list) {
-      var f = list.filter(function (c) { return c.sessionId === batchId && c.name.toLowerCase() === p.name.toLowerCase() && c.section.toLowerCase() === p.section.toLowerCase(); })[0];
-      return f || S.insert('classes', { name: p.name, section: p.section, classTeacherId: '', sessionId: batchId });
+      var same = list.filter(function (c) { return c.sessionId === batchId && c.name.toLowerCase() === p.name.toLowerCase() && c.section.toLowerCase() === p.section.toLowerCase(); });
+      var f = (campusId && same.filter(function (c) { return c.campusId === campusId; })[0]) || (!campusId && same[0]) || null;
+      if (f) return f;
+      return S.getAll('campuses').then(function (camps) {
+        return S.insert('classes', { name: p.name, section: p.section, classTeacherId: '', sessionId: batchId,
+          campusId: campusId || (camps[0] && camps[0].id) || '' });
+      });
     });
   }
   /* finds an existing child by B-form (exact) or by father CNIC (may be several siblings) */
@@ -182,7 +313,7 @@
   window.ED = window.ED || {};
   ED.data = {
     initBatchMeta: initBatchMeta, resolveBatch: resolveBatch, resolveClass: resolveClass, parseClassLabel: parseClassLabel, lookupPerson: lookupPerson, normBatch: normBatch,
-    DEFAULTS: DEFAULTS, settings: settings, load: load, context: context, gradeFor: gradeFor, attPct: attPct, isSunday: isSunday,
+    DEFAULTS: DEFAULTS, MODULES: MODULES, ROLE_LABELS: ROLE_LABELS, defaultRolePermissions: defaultRolePermissions, settings: settings, load: load, context: context, gradeFor: gradeFor, attPct: attPct, isSunday: isSunday,
     invoiceBalance: invoiceBalance, GENERAL_ID: GENERAL_ID, subjectName: subjectName, pendingLessons: pendingLessons, invoiceStatus: invoiceStatus, phoneOk: phoneOk, classOptions: classOptions, notifications: notifications
   };
   ED.audit = { log: log };

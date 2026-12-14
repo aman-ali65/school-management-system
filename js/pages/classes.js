@@ -1,13 +1,14 @@
 (async function () {
   var session = await ED.shell.init({ role: 'admin', active: 'classes' });
   if (!session) return;
-  var S = ED.storage, F = ED.fmt, U = ED.ui, h = F.esc, A = ED.audit;
+  var S = ED.storage, F = ED.fmt, U = ED.ui, h = F.esc, A = ED.audit, D = ED.data;
+  var ctx = await D.context(session);
   var content = document.getElementById('content');
   content.innerHTML = U.pageHead('Classes and subjects', 'Create classes, sections and subjects.', U.btn('Add class', { variant: 'primary', icon: 'plus', id: 'add-class' }) + U.btn('Add subject', { icon: 'plus', id: 'add-subject' })) +
     '<div class="filters card card-pad"><div class="field"><label for="cb">Batch</label><select class="select" id="cb"></select></div></div>' +
     '<div class="grid-2"><section class="card" id="classes-card"></section><section class="card" id="subjects-card"></section></div>';
   var d;
-  async function fetchAll() { d = await ED.data.load(['classes', 'subjects', 'teachers', 'students', 'assignments', 'exams', 'sessions']); }
+  async function fetchAll() { d = await ED.data.load(['classes', 'subjects', 'teachers', 'students', 'assignments', 'exams', 'sessions', 'campuses']); ctx = await D.context(session); }
   await fetchAll();
 
   var cbEl = document.getElementById('cb');
@@ -18,8 +19,8 @@
   fillBatches();
   cbEl.addEventListener('change', function () { ct.setRows(classRows()); });
   function classRows() {
-    return d.classes.filter(function (c) { return !cbEl.value || c.sessionId === cbEl.value; }).map(function (c) {
-      return { id: c.id, c: c, batch: F.batchName(c.sessionId), label: c.name + '-' + c.section, teacher: (d.map.teachers[c.classTeacherId] || {}).name || 'Not assigned',
+    return d.classes.filter(function (c) { return ctx.canAccess(c.id) && (!cbEl.value || c.sessionId === cbEl.value); }).map(function (c) {
+      return { id: c.id, c: c, batch: F.batchName(c.sessionId), campus: (d.map.campuses[c.campusId] || {}).name || '-', label: c.name + '-' + c.section, teacher: (d.map.teachers[c.classTeacherId] || {}).name || 'Not assigned',
         students: d.students.filter(function (s) { return s.classId === c.id; }).length,
         subjects: d.assignments.filter(function (a) { return a.classId === c.id; }).map(function (a) { return a.subjectId; }).filter(function (x, i, arr) { return arr.indexOf(x) === i; }).length };
     });
@@ -38,6 +39,7 @@
     columns: [
       { key: 'label', label: 'Class', render: function (r) { return '<b style="font-weight:500">' + h(r.label) + '</b>'; } },
       { key: 'batch', label: 'Batch' },
+      { key: 'campus', label: 'Campus' },
       { key: 'teacher', label: 'Class teacher' },
       { key: 'students', label: 'Students', num: true },
       { key: 'subjects', label: 'Subjects', num: true }
@@ -114,15 +116,16 @@
 
   async function editClass(c) {
     var v = await U.form({
-      title: c ? 'Edit class' : 'Add class', value: c || { sessionId: F._batch ? F._batch.active : '' },
+      title: c ? 'Edit class' : 'Add class', value: c || { sessionId: F._batch ? F._batch.active : '', campusId: ctx.selectedCampusId !== 'all' ? ctx.selectedCampusId : (ctx.campuses[0] || {}).id },
       fields: [
         { name: 'name', label: 'Class', required: true, placeholder: 'e.g. 9', maxlength: 10 },
         { name: 'section', label: 'Section', required: true, placeholder: 'e.g. A', maxlength: 5 },
         { name: 'sessionId', label: 'Batch', type: 'select', required: true, disabled: !!c, full: true, options: d.sessions.map(function (b) { return { value: b.id, label: b.name + (F._batch && b.id === F._batch.active ? ' (current)' : '') }; }), hint: 'A class belongs to one batch. Start a new batch from Settings.' },
+        { name: 'campusId', label: 'Campus', type: 'select', required: true, full: true, options: ctx.campuses.map(function (x) { return { value: x.id, label: x.name }; }) },
         { name: 'classTeacherId', label: 'Class teacher', type: 'select', placeholder: 'Not assigned', full: true, options: d.teachers.filter(function (t) { return t.status === 'active'; }).map(function (t) { return { value: t.id, label: t.name }; }) }
       ],
       validate: function (x) {
-        var dup = d.classes.some(function (o) { return (!c || o.id !== c.id) && o.sessionId === (c ? c.sessionId : x.sessionId) && o.name.toLowerCase() === x.name.toLowerCase() && o.section.toLowerCase() === x.section.toLowerCase(); });
+        var dup = d.classes.some(function (o) { return (!c || o.id !== c.id) && o.sessionId === (c ? c.sessionId : x.sessionId) && o.campusId === x.campusId && o.name.toLowerCase() === x.name.toLowerCase() && o.section.toLowerCase() === x.section.toLowerCase(); });
         return dup ? 'Class ' + x.name + '-' + x.section + ' already exists.' : null;
       }
     });

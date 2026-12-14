@@ -110,14 +110,15 @@
     '.card-id .ph{width:70px;height:84px;border:1px solid #999;border-radius:6px;float:right;display:flex;align-items:center;justify-content:center;font-size:26px;color:#4F46E5;background:#EEF2FF}' +
     '.pb{page-break-after:always}.sig{margin-top:40px;display:flex;justify-content:space-between}.sig div{border-top:1px solid #111;padding-top:4px;width:180px;text-align:center}' +
     '@media print{.noprint{display:none}}';
-  U.print = function (html, title) {
+  U.print = function (html, title, opts) {
+    opts = opts || {};
     var f = document.createElement('iframe');
     f.setAttribute('aria-hidden', 'true');
     f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
     document.body.appendChild(f);
     var d = f.contentWindow.document;
     d.open();
-    d.write('<!doctype html><html><head><meta charset="utf-8"><title>' + h(title || 'Print') + '</title><style>' + PRINT_CSS + '</style></head><body>' + html + '</body></html>');
+    d.write('<!doctype html><html><head><meta charset="utf-8"><title>' + h(title || 'Print') + '</title><style>' + PRINT_CSS + (opts.css || '') + '</style></head><body>' + html + '</body></html>');
     d.close();
     setTimeout(function () {
       try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) {}
@@ -127,6 +128,19 @@
   U.docHeader = function (settings, title, sub) {
     return '<div class="hd"><div><h1>' + h(settings.schoolName || 'School') + '</h1><div class="muted">' + h(settings.address || '') + (settings.phone ? ' | ' + h(settings.phone) : '') + '</div></div>' +
       '<div style="text-align:right"><h2 style="margin:0">' + h(title) + '</h2><div class="muted">' + h(sub || '') + '</div></div></div>';
+  };
+
+  /* Thermal receipt print: narrow roll layout (58mm or 80mm from Settings).
+     Demo only: real printer behaviour depends on the printer/driver. */
+  U.printThermal = function (html, widthMm, title) {
+    var w = Number(widthMm) === 58 ? 58 : 80;
+    var css = '@page{size:' + w + 'mm auto;margin:2mm}' +
+      'body{width:' + (w - 4) + 'mm;margin:0 auto;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11px;line-height:1.45}' +
+      'h1{font-size:15px;text-align:center;margin:0}h2{font-size:12px;text-align:center;margin:2px 0 8px}' +
+      '.c{text-align:center}.muted{color:#444}.dash{border-top:1px dashed #111;margin:7px 0}' +
+      'table{margin:4px 0}th,td{border:0;padding:2px 0}th{background:none}' +
+      '.rowline{display:flex;justify-content:space-between;gap:8px}.tot{font-weight:700;font-size:13px}';
+    U.print('<div class="thermal" data-thermal-width="' + w + '">' + html + '</div>', title || 'Thermal receipt', { css: css });
   };
 
   /* ---------- tabs ---------- */

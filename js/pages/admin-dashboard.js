@@ -6,6 +6,14 @@
 
   var d = await D.load(['students', 'teachers', 'classes', 'subjects', 'attendance', 'timetable', 'holidays', 'feeInvoices', 'feePayments', 'expenses', 'exams', 'auditLog']);
   var settings = await D.settings();
+  var ctx = await D.context(session);
+  var stuCampus = {}; d.students.forEach(function (x) { stuCampus[x.id] = x.campusId || (d.map.classes[x.classId] || {}).campusId || ''; });
+  var todayPayments = d.feePayments.filter(function (x) {
+    var cid = stuCampus[x.studentId];
+    return x.date === today && ctx.allowedCampusIds.indexOf(cid) >= 0 &&
+      (ctx.selectedCampusId === 'all' || cid === ctx.selectedCampusId);
+  });
+  var collectedToday = todayPayments.reduce(function (a, x) { return a + x.amount; }, 0);
   var cur = settings.activeSessionId, curClasses = d.classes.filter(function (c) { return c.sessionId === cur; });
   var students = d.students.filter(function (s) { return s.status === 'active' && s.sessionId === cur; });
   var att = d.attendance.filter(function (a) { return a.date === today; });
@@ -50,6 +58,7 @@
       U.stat('Attendance today', attPct === null ? '-' : F.pct(attPct), doneCount + ' of ' + schedKeys.length + ' lessons marked', attPct === null ? '' : (attPct >= settings.attendanceThreshold ? 'good' : 'bad'), 'attendance-reports.html') +
       U.stat('Pending verification', awaiting.length, 'Exams needing action', awaiting.length ? 'bad' : 'good', 'results.html') +
       U.stat('Fees collected', F.currency(collected), 'This month', 'good', 'fees.html') +
+      U.stat('Collected today', F.currency(collectedToday), todayPayments.length + ' receipt(s) today', 'good', 'fees.html#daily') +
       U.stat('Fees pending', F.currency(pending), 'All unpaid balances', pending ? 'bad' : 'good', 'fees.html') +
       U.stat('Expenses', F.currency(spent), 'This month', '', 'expenses.html') +
       U.stat('Classes', curClasses.length, 'Batch ' + F.batchName(cur), '', 'classes.html') +

@@ -8,7 +8,7 @@
   var canPublish = ctx.isAdmin || settings.permissions.teacherCanPublish;
   var content = document.getElementById('content');
   var d, scale;
-  var TYPES = [{ value: 'quiz', label: 'Quiz' }, { value: 'mid', label: 'Mid-term' }, { value: 'final', label: 'Final' }, { value: 'other', label: 'Other test' }];
+  var TYPES = [{ value: 'quiz', label: 'Quiz' }, { value: 'monthly', label: 'Monthly test' }, { value: 'mid', label: 'Mid-term' }, { value: 'final', label: 'Final' }, { value: 'other', label: 'Other test' }];
 
   async function fetchAll() { d = await D.load(['exams', 'marks', 'students', 'classes', 'subjects', 'examImages', 'gradingScale']); scale = d.gradingScale; settings = await D.settings(); }
   function cn(id) { return F.className(d.map.classes[id]); }
@@ -280,7 +280,7 @@
       if (file) { file.addEventListener('change', function () { addFiles(file.files); }); ['dragover', 'dragenter'].forEach(function (n) { dz.addEventListener(n, function (ev) { ev.preventDefault(); dz.classList.add('drag'); }); }); ['dragleave', 'drop'].forEach(function (n) { dz.addEventListener(n, function (ev) { ev.preventDefault(); dz.classList.remove('drag'); if (n === 'drop' && ev.dataTransfer) addFiles(ev.dataTransfer.files); }); }); }
       panel.addEventListener('click', async function (ev) {
         var del = ev.target.closest('[data-del]');
-        if (del) { await S.remove('examImages', del.dataset.del); images = images.filter(function (x) { return x.id !== del.dataset.del; }); viewIdx = 0; photosTab(panel); return; }
+        if (del) { await S.remove('examImages', del.dataset.del); A.log('delete', 'results', 'Removed a photo for ' + e.name); images = images.filter(function (x) { return x.id !== del.dataset.del; }); viewIdx = 0; photosTab(panel); return; }
         var t = ev.target.closest('.t[data-i]'); if (t) { viewIdx = +t.dataset.i; U.toast('Photo ' + (viewIdx + 1) + ' selected. Open the Marks tab to compare.', 'info'); photosTab(panel); }
       });
       var ex = panel.querySelector('#x-extract');
@@ -332,7 +332,7 @@
       async function saveRemark(s, text) {
         text = String(text).trim(); var sc = scanOf(s.id);
         if (!sc && !text) return; sc = sc || await ED.papers.ensure(id, s.id);
-        if (sc.remark !== text) await S.update('paperScans', sc.id, { remark: text });
+        if (sc.remark !== text) { await S.update('paperScans', sc.id, { remark: text }); A.log('update', 'results', 'Updated paper remark for ' + s.name + ' (' + e.name + ')'); }
       }
       function showLink(s) {
         var sc = scanOf(s.id); if (!sc || !sc.pages.length) return U.toast('Upload the paper first.', 'info');

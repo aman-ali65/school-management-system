@@ -23,11 +23,11 @@
     var parsed; try { parsed = JSON.parse(await U.readText(f)); } catch (e) { return U.toast('That file is not a valid backup.', 'danger'); }
     if (!parsed || parsed.app !== 'edudesk' || !parsed.data || !parsed.data.users) return U.toast('That file is not an EduDesk backup.', 'danger');
     var ok = await U.confirm({ title: 'Restore this backup?', message: 'All current data is replaced. Backup date: ' + F.date(parsed.exportedAt) + '. You will be signed out.', confirmLabel: 'Restore', danger: true }); if (!ok) return;
-    S.importAll(parsed.data); try { await ED.blobs.importAll(parsed.blobs || {}); } catch (e) {} localStorage.removeItem('edudesk:session'); U.toast('Backup restored. Signing out...', 'success'); setTimeout(function () { location.href = '../index.html'; }, 900);
+    S.importAll(parsed.data); try { await ED.blobs.importAll(parsed.blobs || {}); } catch (e) {} A.log('update', 'backup', 'Restored data from a backup file'); localStorage.removeItem('edudesk:session'); U.toast('Backup restored. Signing out...', 'success'); setTimeout(function () { location.href = '../index.html'; }, 900);
   });
   document.getElementById('reset').addEventListener('click', async function () {
     var ok = await U.confirm({ title: 'Reset to demo data?', message: 'Everything you added is replaced by the demo school. You will be signed out.', confirmLabel: 'Reset', danger: true }); if (!ok) return;
-    ED.seed.reset(); localStorage.removeItem('edudesk:session'); location.href = '../index.html';
+    ED.seed.reset(); A.log('delete', 'backup', 'Reset all data to the demo school'); localStorage.removeItem('edudesk:session'); location.href = '../index.html';
   });
   document.getElementById('wipe').addEventListener('click', async function () {
     var ok = await U.confirm({ title: 'Delete all data?', message: 'Students, results, fees, everything is removed and cannot be recovered. Only the admin login remains. Download a backup first.', confirmLabel: 'Delete everything', danger: true }); if (!ok) return;
@@ -41,7 +41,7 @@
     S._writeList('expenseCategories', ['Electricity', 'Water', 'Internet', 'Equipment', 'Repair', 'Stationery', 'Rent'].map(function (n, i) { return { id: 'exc-' + (i + 1), name: n, isArchived: false }; }));
     S._writeList('messageTemplates', []);
     S.setObject('settings', Object.assign({}, settings, { activeSessionId: 'ses-new' })); localStorage.setItem('edudesk:seeded', ED.seed.VERSION);
-    localStorage.removeItem('edudesk:session'); location.href = '../index.html';
+    A.log('delete', 'backup', 'Deleted all data and started with an empty school'); localStorage.removeItem('edudesk:session'); location.href = '../index.html';
   });
   ED.blobs.estimate().then(function (e) { var el = document.getElementById('idb-usage'); if (el) el.textContent = e && e.usage ? 'Student paper pictures are kept in a separate, much larger browser store. Everything together: ' + (e.usage / 1024 / 1024).toFixed(1) + ' MB' + (e.quota ? ' of about ' + Math.round(e.quota / 1024 / 1024) + ' MB' : '') + '.' : 'Student paper pictures are kept in a separate, much larger browser store.'; });
 })();

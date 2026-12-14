@@ -17,6 +17,7 @@
     announce: '<path d="M4 10v4h3l6 4V6L7 10z"/><path d="M17 9a4 4 0 0 1 0 6"/>',
     whatsapp: '<path d="M4 20l1.3-4A8 8 0 1 1 8 18.7z"/><path d="M9 10c0 3 2 5 5 5"/>',
     settings: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
+    fingerprint: '<path d="M12 11a3 3 0 0 1 3 3c0 2-.5 4-1 6"/><path d="M9 14c0 3-.5 5-1.5 7"/><path d="M6.5 10.5A6.5 6.5 0 0 1 12 5a6.5 6.5 0 0 1 6.5 6.5c0 2-.3 4-.8 6"/><path d="M4 8a9.5 9.5 0 0 1 16 0"/><path d="M12 14v4"/>',
     audit: '<path d="M12 3l8 3v6c0 4.5-3.2 8-8 9-4.8-1-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/>',
     backup: '<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
     upload: '<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>',

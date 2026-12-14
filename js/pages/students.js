@@ -9,7 +9,7 @@
   var params = new URLSearchParams(location.search);
   var d, PERSON_FIELDS = ['name', 'gender', 'dob', 'address', 'parentName', 'fatherCnic', 'bForm', 'parentWhatsapp', 'feePlanId'];
 
-  async function fetchAll() { d = await D.load(['students', 'classes', 'feePlans', 'sessions']); ctx.settings = await D.settings(); }
+  async function fetchAll() { d = await D.load(['students', 'classes', 'feePlans', 'sessions', 'users']); ctx.settings = await D.settings(); }
   await fetchAll();
   var activeId = function () { return ctx.settings.activeSessionId; };
   var bname = function (id) { return F.batchName(id); };
@@ -59,15 +59,64 @@
       { id: 'nb', label: 'Add to a new batch', icon: 'plus', show: function () { return ctx.isAdmin; }, onClick: function (r) { openForm({ mode: 'newbatch', row: r }); } },
       { id: 'msg', label: 'Message parent', icon: 'whatsapp', show: function () { return canMsg; }, onClick: function (r) { ED.wa.openModal({ students: [r], type: 'custom' }); } },
       { id: 'card', label: 'Print ID card', icon: 'user', show: function () { return ctx.isAdmin; }, onClick: function (r) { idCards([r]); } },
+      { id: 'accounts', label: 'Portal accounts', icon: 'key', show: function () { return ctx.isAdmin; }, onClick: function (r) { portalAccounts(r); } },
       { id: 'toggle', label: 'Activate or deactivate', icon: 'check', show: function () { return canEdit; }, onClick: toggle },
       { id: 'del', label: 'Remove or delete', icon: 'x', danger: true, show: function () { return ctx.isAdmin; }, onClick: removeFlow }
     ],
     empty: { icon: 'students', title: 'No students found', message: canEdit ? 'Use Add student to create one.' : 'Students will appear here once the admin adds them.' }
   });
+
+  /* Create / reset the student login (email) and parent login (father CNIC)
+     for this child. Blank password = leave that account unchanged. */
+  async function portalAccounts(r) {
+    var personId = r.personId || r.id;
+    var stuUser = d.users.filter(function (u) { return u.role === 'student' && u.personId === personId; })[0];
+    var parUser = r.fatherCnic ? d.users.filter(function (u) { return u.role === 'parent' && F.digits(u.cnic) === F.digits(r.fatherCnic); })[0] : null;
+    var v = await U.form({
+      title: 'Portal accounts - ' + r.name, submitLabel: 'Save accounts', size: 'wide',
+      value: { email: stuUser ? stuUser.email : '', studentPassword: '', parentPassword: '' },
+      fields: [
+        { name: 'email', label: 'Student login email', type: 'email', full: true, placeholder: 'student@example.com' },
+        { name: 'studentPassword', label: (stuUser ? 'Reset student password' : 'Student password') + ' (blank = no change)', type: 'password' },
+        { name: 'parentPassword', label: (parUser ? 'Reset parent password' : 'Parent password') + ' - parent logs in with CNIC ' + (r.fatherCnic ? F.cnic(r.fatherCnic) : '(no father CNIC on record)') + ' (blank = no change)', type: 'password' }
+      ],
+      validate: function (x) {
+        if (x.studentPassword && x.studentPassword.length < 6) return 'Student password must be at least 6 characters.';
+        if (x.parentPassword && x.parentPassword.length < 6) return 'Parent password must be at least 6 characters.';
+        if (x.studentPassword && !x.email) return 'Enter the student login email.';
+        if (x.parentPassword && !r.fatherCnic) return 'Add the father CNIC on the student record first.';
+        if (x.email && d.users.some(function (u) { return u.email && u.email.toLowerCase() === x.email.toLowerCase() && (!stuUser || u.id !== stuUser.id); }))
+          return 'That email is already used by another login.';
+        if (!x.studentPassword && !x.parentPassword && (!stuUser || x.email === stuUser.email)) return 'Nothing to change. Enter a password to create or reset an account.';
+        return null;
+      }
+    });
+    if (!v) return;
+    var done = [];
+    if (v.studentPassword || (stuUser && v.email && v.email !== stuUser.email)) {
+      var patch = { name: r.name, email: v.email.toLowerCase(), role: 'student', personId: personId, status: 'active' };
+      if (v.studentPassword) patch.passwordHash = ED.auth.hash(v.studentPassword);
+      if (stuUser) await S.update('users', stuUser.id, patch); else await S.insert('users', patch);
+      done.push('student login ' + v.email.toLowerCase());
+    }
+    if (v.parentPassword) {
+      var ppatch = { name: r.parentName || 'Parent', email: '', cnic: r.fatherCnic, role: 'parent', status: 'active', passwordHash: ED.auth.hash(v.parentPassword) };
+      if (parUser) await S.update('users', parUser.id, ppatch); else await S.insert('users', ppatch);
+      done.push('parent login (CNIC ' + F.cnic(r.fatherCnic) + ')');
+    }
+    A.log('update', 'users', 'Portal accounts for ' + r.name + ': ' + done.join(', '));
+    U.toast('Saved: ' + done.join(', '), 'success');
+    await fetchAll();
+  }
   function repaint() { tbl.setRows(rows()); }
   if (bEl) bEl.addEventListener('change', function () { fillClassFilter(); repaint(); });
   cEl.addEventListener('change', repaint); sEl.addEventListener('change', repaint);
   async function refresh() { ctx = await D.context(session); await fetchAll(); if (bEl) { var cur = bEl.value; bEl.innerHTML = '<option value="">All batches</option>' + d.sessions.map(function (b) { return '<option value="' + h(b.id) + '">' + h(b.name) + (b.id === activeId() ? ' (current)' : '') + '</option>'; }).join(''); bEl.value = d.sessions.some(function (b) { return b.id === cur; }) ? cur : ''; } fillClassFilter(); tbl.setRows(rows(), true); }
+  if (params.get('batch') && bEl && d.sessions.some(function (b) { return b.id === params.get('batch'); })) {
+    bEl.value = params.get('batch'); fillClassFilter();
+    if (params.get('class') && ctx.classes.some(function (c) { return c.id === params.get('class'); })) cEl.value = params.get('class');
+    repaint();
+  }
   if (params.get('q')) { var qi = document.querySelector('[data-q]'); qi.value = params.get('q'); qi.dispatchEvent(new Event('input', { bubbles: true })); if (bEl) { bEl.value = ''; fillClassFilter(); repaint(); } }
 
   /* ---------------------------------------------------------------- add / edit / add-to-new-batch form */
@@ -188,12 +237,12 @@
     if (ok !== true || !out) return;
     var x = out;
     if (mode === 'edit') {
-      await S.update('students', row.id, Object.assign({ rollNo: x.roll, status: x.status, classId: x.cls.id }, x.v));
+      await S.update('students', row.id, Object.assign({ rollNo: x.roll, status: x.status, classId: x.cls.id, campusId: x.cls.campusId || '' }, x.v));
       await syncPerson(x.pid, x.v, row.id);
       A.log('update', 'student', 'Updated student ' + x.v.name);
     } else {
       var personId = x.pid || ('per-' + S.uid());
-      await S.insert('students', Object.assign({ personId: personId, rollNo: x.roll, status: x.status, classId: x.cls.id, sessionId: x.batch.id, admissionDate: F.today(), addedBy: session.userId }, x.v));
+      await S.insert('students', Object.assign({ personId: personId, rollNo: x.roll, status: x.status, classId: x.cls.id, sessionId: x.batch.id, campusId: x.cls.campusId || '', admissionDate: F.today(), addedBy: session.userId }, x.v));
       if (x.pid) await syncPerson(personId, x.v, null);
       A.log('create', 'student', (x.pid ? 'Added ' + x.v.name + ' to batch ' + x.batch.name : 'Added student ' + x.v.name + ' to ' + F.className(x.cls)));
     }
@@ -282,7 +331,7 @@
         if (person && d.students.some(function (s) { return (s.personId || s.id) === (person.personId || person.id) && s.sessionId === batch.id; })) { errors.push('Row ' + (i + 1) + ': ' + name + ' is already in batch ' + batch.name); continue; }
         var cls = await D.resolveClass(batch.id, g('class')); if (!d.classes.some(function (c) { return c.id === cls.id; })) d.classes.push(cls);
         if (d.students.some(function (s) { return s.classId === cls.id && String(s.rollNo) === roll; })) { errors.push('Row ' + (i + 1) + ': roll ' + roll + ' already exists in ' + F.className(cls)); continue; }
-        var rec = await S.insert('students', Object.assign(person ? personFields(person) : {}, { personId: person ? (person.personId || person.id) : 'per-' + S.uid(), name: name, rollNo: roll, classId: cls.id, sessionId: batch.id, gender: g('gender').toLowerCase() || 'male', parentName: g('parentname'), fatherCnic: F.cnic(cnic), bForm: bf ? F.cnic(bf) : '', parentWhatsapp: phone, status: 'active', feePlanId: 'fp-0', admissionDate: F.today(), addedBy: session.userId }));
+        var rec = await S.insert('students', Object.assign(person ? personFields(person) : {}, { personId: person ? (person.personId || person.id) : 'per-' + S.uid(), name: name, rollNo: roll, classId: cls.id, sessionId: batch.id, campusId: cls.campusId || '', gender: g('gender').toLowerCase() || 'male', parentName: g('parentname'), fatherCnic: F.cnic(cnic), bForm: bf ? F.cnic(bf) : '', parentWhatsapp: phone, status: 'active', feePlanId: 'fp-0', admissionDate: F.today(), addedBy: session.userId }));
         d.students.push(rec); added++;
       }
       result = { added: added, errors: errors };
@@ -311,7 +360,7 @@
         var s = sel[i], pid = s.personId || s.id;
         if (fresh.some(function (z) { return (z.personId || z.id) === pid && z.sessionId === batch.id; })) { skipped.push(s.name); continue; }
         maxRoll++; var rec = Object.assign({}, s); delete rec.cls; delete rec.id; delete rec.createdAt; delete rec.updatedAt;
-        await S.insert('students', Object.assign(rec, { personId: pid, classId: cls.id, sessionId: batch.id, rollNo: String(maxRoll).padStart(2, '0'), status: 'active', admissionDate: F.today() })); n++;
+        await S.insert('students', Object.assign(rec, { personId: pid, classId: cls.id, sessionId: batch.id, campusId: cls.campusId || '', rollNo: String(maxRoll).padStart(2, '0'), status: 'active', admissionDate: F.today() })); n++;
       }
       made = { n: n, batch: batch, cls: cls, skipped: skipped };
     } }] });

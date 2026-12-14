@@ -5,10 +5,13 @@
   var today = F.today(), thisMonth = F.monthKey(today), settings, d;
   var METHODS = ['Cash', 'Bank transfer', 'JazzCash', 'Easypaisa', 'Cheque'].map(function (m) { return { value: m, label: m }; });
 
-  async function fetchAll() { d = await D.load(['feeInvoices', 'feePayments', 'feeStructures', 'feePlans', 'students', 'classes', 'sessions']); settings = await D.settings(); }
+  var ctx;
+  async function fetchAll() { d = await D.load(['feeInvoices', 'feePayments', 'feeStructures', 'feePlans', 'students', 'classes', 'sessions', 'campuses']); settings = await D.settings(); ctx = await D.context(session); }
   await fetchAll();
   var cn = function (id) { return F.className(d.map.classes[id]); };
   function student(id) { return d.map.students[id] || { name: '(deleted)', classId: null }; }
+  function campusOfStudent(s) { return s.campusId || (d.map.classes[s.classId] || {}).campusId || ''; }
+  function campusName(id) { return (d.map.campuses[id] || {}).name || '-'; }
   function balance(i) { return D.invoiceBalance(i); }
   function overdue(i) { return i.dueDate < today && balance(i) > 0; }
 
@@ -39,8 +42,13 @@
     var paid = row.i.paid + v.amount; await S.update('feeInvoices', row.id, { paid: paid, status: paid >= row.i.total ? 'paid' : 'partial' });
     A.log('pay', 'fees', 'Received ' + F.currency(v.amount) + ' from ' + row.name + ' (' + no + ')');
     U.toast('Payment recorded: ' + no, 'success'); await fetchAll();
-    var pr = await U.confirm({ title: 'Print receipt?', message: 'Receipt ' + no + ' for ' + F.currency(v.amount) + '.', confirmLabel: 'Print receipt' });
-    if (pr) printReceipt(pay); tabsApi.select(tabsApi.current());
+    var pr = await U.modal({ title: 'Print receipt?', body: '<p>Receipt ' + h(no) + ' for ' + F.currency(v.amount) + '.</p>',
+      actions: [{ label: 'Not now', variant: 'secondary', value: '' },
+        { label: 'Thermal receipt', variant: 'secondary', value: 'thermal' },
+        { label: 'Print receipt', variant: 'primary', value: 'print' }] });
+    if (pr === 'print') printReceipt(pay);
+    if (pr === 'thermal') printThermalReceipt(pay);
+    tabsApi.select(tabsApi.current());
   }
   function remind(rows) {
     var list = rows.map(function (r) { return r.s; }).filter(function (s) { return s && s.id; });
@@ -57,6 +65,52 @@
   function printReceipt(p) {
     var s = student(p.studentId), inv = d.map.feeInvoices[p.invoiceId];
     U.print(U.docHeader(settings, 'Payment receipt', p.receiptNo) + '<div class="grid box"><div>Received from: <b>' + h(s.name) + '</b></div><div>Class: <b>' + (s.classId ? h(cn(s.classId)) : '-') + '</b></div><div>Date: <b>' + F.date(p.date) + '</b></div><div>Method: <b>' + h(p.method) + '</b></div><div>For: <b>' + (inv ? F.monthLabel(inv.month) + ' fee' : '-') + '</b></div><div>Received by: <b>' + h(p.receivedBy) + '</b></div></div><h2>Amount received: ' + F.currency(p.amount) + '</h2>' + (inv ? '<p class="muted">Invoice total ' + F.currency(inv.total) + ', paid so far ' + F.currency(inv.paid) + ', balance ' + F.currency(balance(inv)) + '.</p>' : '') + '<div class="sig"><div>Accountant</div><div>Parent</div></div>', 'Receipt');
+  }
+
+  /* ---------- thermal receipts (demo roll layout, width from Settings) ---------- */
+  function thermalHead(title, sub) {
+    return '<h1>' + h(settings.schoolName || 'School') + '</h1><h2>' + h(title) + '</h2>' +
+      '<div class="c muted">' + h(sub || '') + '</div><div class="dash"></div>';
+  }
+  function thermalRow(label, value, cls) {
+    return '<div class="rowline' + (cls ? ' ' + cls : '') + '"><span>' + h(label) + '</span><span>' + value + '</span></div>';
+  }
+  function printThermalReceipt(p) {
+    var s = student(p.studentId), inv = d.map.feeInvoices[p.invoiceId];
+    var items = inv ? inv.items.map(function (x) { return thermalRow(x.head, F.currency(x.amount)); }).join('') : '';
+    U.printThermal(
+      thermalHead('Payment receipt', campusName(campusOfStudent(s))) +
+      thermalRow('Receipt', h(p.receiptNo)) + thermalRow('Date', F.date(p.date)) +
+      thermalRow('Student', h(s.name)) + thermalRow('Class', h(s.classId ? cn(s.classId) : '-')) +
+      thermalRow('Roll no', h(s.rollNo || '-')) +
+      (inv ? thermalRow('For', F.monthLabel(inv.month) + ' fee') : '') +
+      '<div class="dash"></div>' + items +
+      (inv && inv.discount ? thermalRow('Discount', '- ' + F.currency(inv.discount)) : '') +
+      (inv && inv.fine ? thermalRow('Late fine', F.currency(inv.fine)) : '') +
+      (inv ? thermalRow('Invoice total', F.currency(inv.total)) : '') +
+      thermalRow('Paid', F.currency(p.amount), 'tot') +
+      (inv ? thermalRow('Balance', F.currency(balance(inv))) : '') +
+      '<div class="dash"></div>' +
+      thermalRow('Method', h(p.method)) + thermalRow('Received by', h(p.receivedBy || '-')) +
+      '<div class="dash"></div><div class="c muted">Thank you</div>',
+      settings.thermalWidth, 'Thermal receipt ' + p.receiptNo);
+  }
+  function printThermalInvoice(row) {
+    var i = row.i, s = row.s;
+    U.printThermal(
+      thermalHead('Fee invoice', campusName(campusOfStudent(s))) +
+      thermalRow('Month', F.monthLabel(i.month)) + thermalRow('Student', h(s.name)) +
+      thermalRow('Class', h(row.cls)) + thermalRow('Roll no', h(s.rollNo || '-')) +
+      thermalRow('Due date', F.date(i.dueDate)) + '<div class="dash"></div>' +
+      i.items.map(function (x) { return thermalRow(x.head, F.currency(x.amount)); }).join('') +
+      (i.discount ? thermalRow('Discount', '- ' + F.currency(i.discount)) : '') +
+      (i.fine ? thermalRow('Late fine', F.currency(i.fine)) : '') +
+      '<div class="dash"></div>' +
+      thermalRow('Total', F.currency(i.total), 'tot') +
+      thermalRow('Paid', F.currency(i.paid)) +
+      thermalRow('Balance due', F.currency(balance(i)), 'tot') +
+      '<div class="dash"></div><div class="c muted">Please pay before the due date</div>',
+      settings.thermalWidth, 'Thermal invoice');
   }
 
   /* ---------- Overview ---------- */
@@ -92,7 +146,7 @@
         { key: 'due', label: 'Due', render: function (r) { return F.date(r.due) + (r.late ? ' ' + U.badge('Overdue', 'absent') : ''); } },
         { key: 'status', label: 'Status', render: function (r) { return U.statusBadge('fee', r.status); } }
       ],
-      actions: [{ id: 'pay', label: 'Receive payment', icon: 'fees', show: function (r) { return r.bal > 0; }, onClick: receive }, { id: 'v', label: 'Print voucher', icon: 'results', onClick: printVoucher }, { id: 'wa', label: 'Send reminder', icon: 'whatsapp', show: function (r) { return r.bal > 0; }, onClick: function (r) { remind([r]); } }],
+      actions: [{ id: 'pay', label: 'Receive payment', icon: 'fees', show: function (r) { return r.bal > 0; }, onClick: receive }, { id: 'v', label: 'Print voucher', icon: 'results', onClick: printVoucher }, { id: 'th', label: 'Thermal invoice', icon: 'fees', onClick: printThermalInvoice }, { id: 'wa', label: 'Send reminder', icon: 'whatsapp', show: function (r) { return r.bal > 0; }, onClick: function (r) { remind([r]); } }],
       empty: { icon: 'fees', title: 'No invoices', message: 'Generate monthly fees to create invoices.' }
     });
     ['i-m', 'i-b', 'i-c', 's-c-unused', 'i-s'].filter(function (x) { return p.querySelector('#' + x); }).forEach(function (id) { p.querySelector('#' + id).addEventListener('change', function () { tbl.setRows(rows()); }); });
@@ -132,12 +186,12 @@
   /* ---------- Payments ---------- */
   function payments(p) {
     p.innerHTML = '<div class="filters card card-pad"><div class="field"><label for="p-m">Month</label><input class="input" type="month" id="p-m" value="' + thisMonth + '"></div></div><section class="card" id="p-tbl"></section>';
-    function rows() { var m = p.querySelector('#p-m').value; return d.feePayments.filter(function (x) { return !m || F.monthKey(x.date) === m; }).map(function (x) { var s = student(x.studentId); return Object.assign({}, x, { name: s.name, cls: s.classId ? cn(s.classId) : '-' }); }).sort(function (a, b) { return b.date.localeCompare(a.date); }); }
+    function rows() { var m = p.querySelector('#p-m').value; return d.feePayments.filter(function (x) { return !m || F.monthKey(x.date) === m; }).map(function (x) { var s = student(x.studentId); return Object.assign({}, x, { name: s.name, cls: s.classId ? cn(s.classId) : '-', campus: campusName(campusOfStudent(s)) }); }).sort(function (a, b) { return b.date.localeCompare(a.date); }); }
     var tbl = U.table(p.querySelector('#p-tbl'), {
       rows: rows(), pageSize: 12, search: function (r) { return r.name + ' ' + r.receiptNo + ' ' + r.method; }, searchPlaceholder: 'Search receipt or student',
       toolbar: '<div class="row" style="margin-left:auto"><b style="font-weight:500" id="p-total"></b></div>',
-      columns: [{ key: 'receiptNo', label: 'Receipt' }, { key: 'date', label: 'Date', render: function (r) { return F.date(r.date); } }, { key: 'name', label: 'Student', render: function (r) { return h(r.name) + '<div class="cell-sub">' + h(r.cls) + '</div>'; } }, { key: 'method', label: 'Method' }, { key: 'amount', label: 'Amount', num: true, render: function (r) { return F.currency(r.amount); } }],
-      actions: [{ id: 'pr', label: 'Print receipt', icon: 'results', onClick: printReceipt }, { id: 'del', label: 'Reverse payment', icon: 'x', danger: true, onClick: async function (r) {
+      columns: [{ key: 'receiptNo', label: 'Receipt' }, { key: 'date', label: 'Date', render: function (r) { return F.date(r.date); } }, { key: 'name', label: 'Student', render: function (r) { return h(r.name) + '<div class="cell-sub">' + h(r.cls) + '</div>'; } }, { key: 'campus', label: 'Campus' }, { key: 'method', label: 'Method' }, { key: 'receivedBy', label: 'Received by' }, { key: 'amount', label: 'Amount', num: true, render: function (r) { return F.currency(r.amount); } }],
+      actions: [{ id: 'pr', label: 'Print receipt', icon: 'results', onClick: printReceipt }, { id: 'th', label: 'Thermal receipt', icon: 'fees', onClick: printThermalReceipt }, { id: 'del', label: 'Reverse payment', icon: 'x', danger: true, onClick: async function (r) {
         var ok = await U.confirm({ title: 'Reverse ' + r.receiptNo + '?', message: F.currency(r.amount) + ' will be taken off the invoice again.', confirmLabel: 'Reverse payment', danger: true }); if (!ok) return;
         var inv = d.map.feeInvoices[r.invoiceId]; if (inv) { var paid = Math.max(0, inv.paid - r.amount); await S.update('feeInvoices', inv.id, { paid: paid, status: paid >= inv.total ? 'paid' : paid > 0 ? 'partial' : 'unpaid' }); }
         await S.remove('feePayments', r.id); A.log('delete', 'fees', 'Reversed payment ' + r.receiptNo); U.toast('Payment reversed', 'success'); await fetchAll(); paint(); } }],
@@ -145,6 +199,77 @@
     });
     function paint() { var r = rows(); tbl.setRows(r); p.querySelector('#p-total').textContent = 'Total: ' + F.currency(r.reduce(function (a, x) { return a + x.amount; }, 0)); }
     p.querySelector('#p-m').addEventListener('change', paint); paint();
+  }
+
+  /* ---------- Daily collection ---------- */
+  function daily(p) {
+    var startCampus = ctx.selectedCampusId !== 'all' ? ctx.selectedCampusId : '';
+    p.innerHTML =
+      '<div class="filters card card-pad">' +
+      '<div class="field"><label for="dc-from">From</label><input class="input" type="date" id="dc-from" value="' + today + '" max="' + today + '"></div>' +
+      '<div class="field"><label for="dc-to">To</label><input class="input" type="date" id="dc-to" value="' + today + '" max="' + today + '"></div>' +
+      '<div class="field"><label for="dc-campus">Campus</label><select class="select" id="dc-campus">' +
+        '<option value="">All my campuses</option>' +
+        ctx.campuses.map(function (c) { return '<option value="' + h(c.id) + '"' + (c.id === startCampus ? ' selected' : '') + '>' + h(c.name) + '</option>'; }).join('') +
+      '</select></div>' +
+      '<div class="row" style="align-self:flex-end;flex-wrap:wrap">' +
+        U.btn('Today', { small: true, id: 'dc-today' }) + U.btn('Yesterday', { small: true, id: 'dc-yday' }) +
+        U.btn('Last 7 days', { small: true, id: 'dc-week' }) + U.btn('This month', { small: true, id: 'dc-month' }) +
+      '</div></div><div id="dc-out" style="margin-top:var(--s3)"></div><section class="card" style="margin-top:var(--s3)" id="dc-tbl"></section>';
+    var fromEl = p.querySelector('#dc-from'), toEl = p.querySelector('#dc-to'), campusEl = p.querySelector('#dc-campus');
+    function rows() {
+      var from = fromEl.value || today, to = toEl.value || today, camp = campusEl.value;
+      if (from > to) { var t = from; from = to; to = t; }
+      return d.feePayments.filter(function (x) {
+        var s = student(x.studentId), cid = campusOfStudent(s);
+        return x.date >= from && x.date <= to &&
+          ctx.allowedCampusIds.indexOf(cid) >= 0 && (!camp || cid === camp);
+      }).map(function (x) {
+        var s = student(x.studentId);
+        return Object.assign({}, x, { name: s.name, cls: s.classId ? cn(s.classId) : '-', campus: campusName(campusOfStudent(s)) });
+      }).sort(function (a, b) { return b.date.localeCompare(a.date) || String(b.receiptNo).localeCompare(String(a.receiptNo)); });
+    }
+    var tbl = U.table(p.querySelector('#dc-tbl'), {
+      rows: rows(), pageSize: 15, search: function (r) { return r.name + ' ' + r.receiptNo + ' ' + r.method + ' ' + r.receivedBy; },
+      searchPlaceholder: 'Search receipt, student or receiver',
+      columns: [
+        { key: 'receiptNo', label: 'Receipt' },
+        { key: 'date', label: 'Date', render: function (r) { return F.date(r.date); } },
+        { key: 'name', label: 'Student', render: function (r) { return h(r.name) + '<div class="cell-sub">' + h(r.cls) + ' | ' + h(r.campus) + '</div>'; } },
+        { key: 'method', label: 'Method' },
+        { key: 'receivedBy', label: 'Received by' },
+        { key: 'amount', label: 'Amount', num: true, render: function (r) { return F.currency(r.amount); } }
+      ],
+      actions: [{ id: 'pr', label: 'Print receipt', icon: 'results', onClick: printReceipt },
+        { id: 'th', label: 'Thermal receipt', icon: 'fees', onClick: printThermalReceipt }],
+      empty: { icon: 'fees', title: 'No collection in this period', message: 'Pick another date range or campus.' }
+    });
+    function totals(list, key) {
+      var by = {};
+      list.forEach(function (r) { var k = r[key] || '-'; by[k] = (by[k] || 0) + r.amount; });
+      return Object.keys(by).sort(function (a, b) { return by[b] - by[a]; })
+        .map(function (k) { return '<li class="list-item"><div class="list-title">' + h(k) + '</div><b style="font-weight:500">' + F.currency(by[k]) + '</b></li>'; }).join('');
+    }
+    function paint() {
+      var r = rows(), total = r.reduce(function (a, x) { return a + x.amount; }, 0);
+      tbl.setRows(r);
+      p.querySelector('#dc-out').innerHTML =
+        '<div class="grid-stats">' +
+          U.stat('Collected', F.currency(total), F.date(fromEl.value) + (fromEl.value !== toEl.value ? ' to ' + F.date(toEl.value) : ''), 'good') +
+          U.stat('Payments', r.length, 'Receipts in period') +
+          U.stat('Average receipt', r.length ? F.currency(total / r.length) : '-', 'Per payment') +
+        '</div>' +
+        (r.length ? '<div class="grid-2" style="margin-top:var(--s3)">' +
+          '<section class="card"><div class="card-head"><h3>By method</h3></div><div class="card-body"><ul class="list">' + totals(r, 'method') + '</ul></div></section>' +
+          '<section class="card"><div class="card-head"><h3>By receiver</h3></div><div class="card-body"><ul class="list">' + totals(r, 'receivedBy') + '</ul></div></section></div>' : '');
+    }
+    function preset(from, to) { fromEl.value = from; toEl.value = to; paint(); }
+    p.querySelector('#dc-today').addEventListener('click', function () { preset(today, today); });
+    p.querySelector('#dc-yday').addEventListener('click', function () { var y = F.addDays(today, -1); preset(y, y); });
+    p.querySelector('#dc-week').addEventListener('click', function () { preset(F.addDays(today, -6), today); });
+    p.querySelector('#dc-month').addEventListener('click', function () { preset(thisMonth + '-01', today); });
+    [fromEl, toEl, campusEl].forEach(function (el) { el.addEventListener('change', paint); });
+    paint();
   }
 
   /* ---------- Defaulters ---------- */
@@ -166,7 +291,7 @@
     p.querySelector('#d-all').addEventListener('click', function () { if (!rows.length) return U.toast('No defaulters.', 'info'); remind(all(rows)); });
   }
 
-  tabsApi = U.tabs(document.getElementById('tabs'), [{ id: 'overview', label: 'Overview', render: overview }, { id: 'invoices', label: 'Invoices', render: invoices }, { id: 'structure', label: 'Fee structure', render: structure }, { id: 'payments', label: 'Payments', render: payments }, { id: 'defaulters', label: 'Defaulters', render: defaulters }]);
+  tabsApi = U.tabs(document.getElementById('tabs'), [{ id: 'overview', label: 'Overview', render: overview }, { id: 'invoices', label: 'Invoices', render: invoices }, { id: 'structure', label: 'Fee structure', render: structure }, { id: 'payments', label: 'Payments', render: payments }, { id: 'daily', label: 'Daily collection', render: daily }, { id: 'defaulters', label: 'Defaulters', render: defaulters }], { initial: (location.hash || '').replace('#', '') || undefined });
 
   /* ---------- generate invoices / late fines ---------- */
   document.getElementById('gen').addEventListener('click', async function () {

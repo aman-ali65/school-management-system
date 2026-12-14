@@ -14,12 +14,15 @@
         ['timetable', 'Timetable', 'timetable', 'admin/timetable.html', 0]] },
       { g: 'People', items: [
         ['students', 'Students', 'students', 'admin/students.html', 0],
+        ['promotion', 'Promotion', 'history', 'admin/promotion.html', 0],
         ['teachers', 'Teachers', 'teachers', 'admin/teachers.html', 0]] },
       { g: 'Attendance', items: [
         ['attendance', 'Mark attendance', 'attendance', 'admin/attendance.html', 0],
+        ['fingerprint', 'Fingerprint attendance', 'fingerprint', 'admin/fingerprint.html', 0],
         ['attendance-reports', 'Reports', 'history', 'admin/attendance-reports.html', 0]] },
       { g: 'Results', items: [
         ['results', 'Results', 'results', 'admin/results.html', 0],
+        ['award-sheet', 'Award sheet', 'grading', 'admin/award-sheet.html', 0],
         ['grading', 'Grading', 'grading', 'admin/grading.html', 0]] },
       { g: 'Finance', items: [
         ['fees', 'Fees', 'fees', 'admin/fees.html', 0],
@@ -34,20 +37,43 @@
         ['settings', 'Settings', 'settings', 'admin/settings.html', 0],
         ['audit-log', 'Audit log', 'audit', 'admin/audit-log.html', 0],
         ['restore', 'Restore deleted', 'history', 'admin/restore.html', 0],
-        ['backup', 'Backup', 'backup', 'admin/backup.html', 0]] }
+        ['backup', 'Backup', 'backup', 'admin/backup.html', 0],
+        ['permissions', 'Permissions', 'key', 'admin/permissions.html', 0]] }
     ],
     teacher: [
       { g: null, items: [['dashboard', 'Dashboard', 'dashboard', 'teacher/dashboard.html', 0]] },
       { g: 'My classes', items: [
         ['students', 'Students', 'students', 'teacher/students.html', 0],
-        ['attendance', 'Mark attendance', 'attendance', 'teacher/attendance.html', 0]] },
+        ['attendance', 'Mark attendance', 'attendance', 'teacher/attendance.html', 0],
+        ['fingerprint', 'Fingerprint attendance', 'fingerprint', 'teacher/fingerprint.html', 0]] },
       { g: 'Results', items: [
         ['results', 'Marks entry', 'results', 'teacher/results.html', 0],
         ['upload-result', 'Upload result photos', 'upload', 'teacher/upload-result.html', 0]] },
       { g: 'Insights', items: [['analytics', 'Analytics', 'analytics', 'teacher/analytics.html', 0]] },
       { g: 'Communication', items: [['announcements', 'Announcements', 'announce', 'teacher/announcements.html', 0]] }
+    ],
+    student: [
+      { g: null, items: [['dashboard', 'Dashboard', 'dashboard', 'student/dashboard.html', 0]] },
+      { g: 'My school', items: [
+        ['attendance', 'My attendance', 'attendance', 'student/attendance.html', 0],
+        ['results', 'My results', 'results', 'student/results.html', 0],
+        ['fees', 'My fees', 'fees', 'student/fees.html', 0],
+        ['assignments', 'Assignments', 'assignments', 'student/assignments.html', 0],
+        ['announcements', 'Announcements', 'announce', 'student/announcements.html', 0]] }
+    ],
+    parent: [
+      { g: null, items: [['dashboard', 'Dashboard', 'dashboard', 'parent/dashboard.html', 0]] },
+      { g: 'My children', items: [
+        ['attendance', 'Attendance', 'attendance', 'parent/attendance.html', 0],
+        ['results', 'Results and papers', 'results', 'parent/results.html', 0],
+        ['fees', 'Fees', 'fees', 'parent/fees.html', 0],
+        ['announcements', 'Announcements', 'announce', 'parent/announcements.html', 0]] }
     ]
   };
+  MENUS.superadmin = MENUS.admin;
+  /* menu ids that share a permission-matrix module */
+  var MODULE_OF = { 'upload-result': 'results', profile: 'dashboard' };
+  function moduleOf(id) { return MODULE_OF[id] || id; }
 
   function isDesktop() { return window.matchMedia('(min-width: 1024px)').matches; }
 
@@ -87,10 +113,13 @@
   }
 
   /* ---------- Markup ---------- */
-  function sidebarHTML(role, active, base, session) {
-    var groups = MENUS[role].map(function (g) {
+  function sidebarHTML(role, active, base, session, ctx) {
+    var groups = (MENUS[role] || MENUS.admin).map(function (g) {
+      /* the permission matrix decides which modules this role may view */
+      var items = g.items.filter(function (it) { return !ctx || ctx.can(moduleOf(it[0]), 'view'); });
+      if (!items.length) return '';
       var title = g.g ? '<div class="sb-group-title">' + g.g + '</div>' : '';
-      var links = g.items.map(function (it) {
+      var links = items.map(function (it) {
         var ready = it[4] === 0;
         return '<a class="sb-link' + (it[0] === active ? ' active' : '') + '" href="' + (ready ? base + it[3] : '#') + '"' +
           ' data-phase="' + it[4] + '" data-label="' + it[1] + '" title="' + it[1] + '"' +
@@ -104,9 +133,9 @@
       '<nav class="sb-nav" aria-label="Main">' + groups + '</nav>' +
       '<div class="sb-foot">' +
         '<div class="sb-user" title="' + F.esc(session.name) + '"><span class="avatar">' + F.esc(F.initials(session.name)) + '</span>' +
-        '<div class="sb-user-text"><div class="sb-user-name">' + F.esc(session.name) + '</div><div class="sb-user-role">' + (session.role === 'admin' ? 'Admin' : 'Teacher') + '</div></div></div>' +
+        '<div class="sb-user-text"><div class="sb-user-name">' + F.esc(session.name) + '</div><div class="sb-user-role">' + F.esc(ED.data.ROLE_LABELS[session.role] || session.role) + '</div></div></div>' +
         '<button type="button" class="sb-collapse" id="sb-collapse" aria-expanded="true" title="Collapse sidebar (Ctrl+B)">' + I.svg('chevronsLeft', 18) + '<span class="sb-label">Collapse</span></button>' +
-        '<div class="sb-label small muted" style="padding:0 10px 4px">Version 4.0.1</div>' +
+        '<div class="sb-label small muted" style="padding:0 10px 4px">Version 5.3.0</div>' +
       '</div>';
   }
 
@@ -117,7 +146,19 @@
       I.svg(icon, 16) + '<span>' + label + '</span><span class="tick">' + I.svg('check', 16) + '</span></button>';
   }
 
-  function topbarHTML(session, base) {
+  function campusSwitcher(session, ctx) {
+    if (!ctx || !ctx.isAdmin) return '';
+    var opts = '';
+    if (ctx.isSuper) opts += '<option value="all"' + (ctx.selectedCampusId === 'all' ? ' selected' : '') + '>All campuses</option>';
+    opts += ctx.campuses.map(function (c) {
+      return '<option value="' + F.esc(c.id) + '"' + (ctx.selectedCampusId === c.id ? ' selected' : '') + '>' + F.esc(c.name) + '</option>';
+    }).join('');
+    if (!ctx.isSuper && ctx.campuses.length < 2) return '';
+    return '<label class="tb-campus">' + I.svg('school', 16) +
+      '<select class="select" id="campus-switch" aria-label="Campus">' + opts + '</select></label>';
+  }
+
+  function topbarHTML(session, base, ctx) {
     var t = ED.theme.get();
     return '' +
       '<div class="topbar">' +
@@ -125,6 +166,7 @@
         '<div class="tb-search-wrap"><form class="tb-search" role="search" id="tb-search-form">' + I.svg('search', 16) +
           '<input class="input" id="gsearch" type="search" placeholder="Search students or teachers" aria-label="Search students or teachers" autocomplete="off"></form>' +
           '<div class="search-menu" id="search-menu" role="listbox"></div></div>' +
+        campusSwitcher(session, ctx) +
         '<div class="tb-right">' +
           '<div class="dropdown" id="theme-dd">' +
             '<button type="button" class="icon-btn" id="theme-btn" data-dd-trigger aria-haspopup="menu" aria-expanded="false" aria-label="Change theme">' + I.svg(themeIcon(t), 18) + '</button>' +
@@ -137,7 +179,7 @@
           '<div class="dropdown">' +
             '<button type="button" class="avatar avatar-btn" data-dd-trigger aria-haspopup="menu" aria-expanded="false" aria-label="Account menu">' + F.esc(F.initials(session.name)) + '</button>' +
             '<div class="menu" role="menu" aria-label="Account">' +
-              '<div class="menu-head"><div class="name">' + F.esc(session.name) + '</div><div class="small muted">' + F.esc(session.email) + '</div></div>' +
+              '<div class="menu-head"><div class="name">' + F.esc(session.name) + '</div><div class="small muted">' + F.esc(session.email || session.cnic || '') + '</div></div>' +
               (session.role === 'teacher' ? '<a class="menu-item" role="menuitem" href="' + base + 'teacher/profile.html">' + I.svg('user', 16) + '<span>My profile</span></a>' : '') +
               '<button type="button" class="menu-item" role="menuitem" data-action="password">' + I.svg('key', 16) + '<span>Change password</span></button>' +
               '<button type="button" class="menu-item" role="menuitem" data-action="logout">' + I.svg('logout', 16) + '<span>Sign out</span></button>' +
@@ -168,7 +210,7 @@
           if (nw !== cf) return fail('New passwords do not match.');
           return ED.auth.changePassword(cur, nw).then(function (r) {
             if (!r.ok) return fail(r.error);
-            ED.ui.toast('Password changed', 'success');
+            if (ED.audit) ED.audit.log('update', 'users', 'Changed own password'); ED.ui.toast('Password changed', 'success');
           });
         } }
       ]
@@ -245,6 +287,7 @@
   }
 
   function loadNotifications(session) {
+    if (session.role === 'student' || session.role === 'parent') return;
     ED.data.context(session).then(ED.data.notifications).then(function (items) {
       var list = document.getElementById('notif-list'), bell = document.getElementById('bell-btn');
       if (!list) return;
@@ -258,14 +301,15 @@
   function wireSearch(session) {
     var input = document.getElementById('gsearch'), menu = document.getElementById('search-menu'), form = document.getElementById('tb-search-form');
     var base = document.body.dataset.root || '';
-    var studentsHref = base + (session.role === 'admin' ? 'admin' : 'teacher') + '/students.html';
+    var studentsHref = base + (session.role === 'admin' || session.role === 'superadmin' ? 'admin/students.html'
+      : session.role === 'teacher' ? 'teacher/students.html' : ED.auth.homeFor(session.role));
     var ctxP = ED.data.context(session);
     input.addEventListener('input', function () {
       var q = input.value.trim().toLowerCase();
       if (q.length < 2) { menu.classList.remove('open'); return; }
       Promise.all([ctxP, ED.storage.getAll('students'), ED.storage.getAll('teachers')]).then(function (r) {
         var ctx = r[0];
-        var st = r[1].filter(function (s) { var dq = F.digits(q); return (ctx.isAdmin || ctx.canAccess(s.classId)) && (s.name.toLowerCase().indexOf(q) >= 0 || String(s.rollNo) === q || (dq.length >= 4 && (F.digits(s.fatherCnic).indexOf(dq) >= 0 || F.digits(s.bForm).indexOf(dq) >= 0))); }).slice(0, 5);
+        var st = r[1].filter(function (s) { var dq = F.digits(q); var mine = session.role === 'student' ? (session.personId && (s.personId || s.id) === session.personId) : session.role === 'parent' ? (session.cnic && F.digits(s.fatherCnic) === F.digits(session.cnic)) : (ctx.isAdmin || ctx.canAccess(s.classId)); return mine && (s.name.toLowerCase().indexOf(q) >= 0 || String(s.rollNo) === q || (dq.length >= 4 && (F.digits(s.fatherCnic).indexOf(dq) >= 0 || F.digits(s.bForm).indexOf(dq) >= 0))); }).slice(0, 5);
         var ts = ctx.isAdmin ? r[2].filter(function (t) { return t.name.toLowerCase().indexOf(q) >= 0; }).slice(0, 3) : [];
         var html = st.map(function (s) { return '<a class="menu-item" href="' + studentsHref + '?q=' + encodeURIComponent(s.name) + '">' + I.svg('students', 16) + '<span>' + F.esc(s.name) + ' <span class="muted small">Student</span></span></a>'; }).join('') +
           ts.map(function (t) { return '<a class="menu-item" href="' + base + 'admin/teachers.html?q=' + encodeURIComponent(t.name) + '">' + I.svg('teachers', 16) + '<span>' + F.esc(t.name) + ' <span class="muted small">Teacher</span></span></a>'; }).join('');
@@ -281,29 +325,48 @@
     });
   }
 
-  /* opts: { role: 'admin' | 'teacher', active: 'dashboard' } */
+  /* opts: { role: 'admin' | 'teacher' | 'student' | 'parent', active: 'dashboard' } */
   function init(opts) {
     var session = ED.auth.guard(opts.role);
     if (!session) return Promise.resolve(null);
     return ED.seed.ensure().then(ED.data.initBatchMeta).then(function () {
+      return ED.data.context(session);
+    }).then(function (ctx) {
+      /* permission matrix: no view access to this module -> back to the dashboard */
+      if (!ctx.isSuper && !ctx.can(moduleOf(opts.active), 'view')) {
+        try { sessionStorage.setItem('edudesk:denied', opts.active); } catch (e) {}
+        location.replace((document.body.dataset.root || '') + ED.auth.homeFor(session.role));
+        return null;
+      }
       var base = document.body.dataset.root || '';
 
       var aside = document.createElement('aside');
       aside.className = 'sidebar';
       aside.id = 'sidebar';
       aside.setAttribute('aria-label', 'Sidebar');
-      aside.innerHTML = sidebarHTML(session.role, opts.active, base, session);
+      aside.innerHTML = sidebarHTML(session.role, opts.active, base, session, ctx);
       var overlay = document.createElement('div');
       overlay.className = 'sb-overlay';
       document.body.prepend(overlay);
       document.body.prepend(aside);
 
-      document.getElementById('topbar').outerHTML = '<div class="topbar-wrap" id="topbar">' + topbarHTML(session, base) + '</div>';
+      document.getElementById('topbar').outerHTML = '<div class="topbar-wrap" id="topbar">' + topbarHTML(session, base, ctx) + '</div>';
+      var sw = document.getElementById('campus-switch');
+      if (sw) sw.addEventListener('change', function () {
+        try { localStorage.setItem('edudesk:campus', sw.value); } catch (e) {}
+        location.reload();
+      });
       wire();
       wireSearch(session);
       loadNotifications(session);
       syncAria();
       document.body.dataset.ready = 'true';
+      try {
+        if (sessionStorage.getItem('edudesk:denied')) {
+          sessionStorage.removeItem('edudesk:denied');
+          ED.ui.toast('You do not have access to that section. Ask the super admin to update the permission matrix.', 'info');
+        }
+      } catch (e) {}
       return session;
     });
   }

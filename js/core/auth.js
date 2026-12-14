@@ -18,7 +18,13 @@
   }
 
   function root() { return document.body.dataset.root || ''; }
-  function homeFor(role) { return role === 'admin' ? 'admin/dashboard.html' : 'teacher/dashboard.html'; }
+  function homeFor(role) {
+    if (role === 'superadmin' || role === 'admin') return 'admin/dashboard.html';
+    if (role === 'student') return 'student/dashboard.html';
+    if (role === 'parent') return 'parent/dashboard.html';
+    return 'teacher/dashboard.html';
+  }
+  function digits(v) { return String(v || '').replace(/\D/g, ''); }
 
   function session() {
     try {
@@ -33,14 +39,28 @@
     session: session,
     homeFor: homeFor,
 
-    login: function (email, password, remember) {
+    /* identifier is an email, or a parent's CNIC (digits compared, dashes optional) */
+    login: function (identifier, password, remember, twoFactorCode) {
       return ED.storage.getAll('users').then(function (users) {
-        var u = users.find(function (x) { return x.email.toLowerCase() === String(email).trim().toLowerCase(); });
+        var id = String(identifier || '').trim().toLowerCase(), idDigits = digits(identifier);
+        var u = users.find(function (x) {
+          if (x.email && x.email.toLowerCase() === id) return true;
+          return idDigits.length === 13 && x.cnic && digits(x.cnic) === idDigits;
+        });
         if (!u || u.status !== 'active' || u.passwordHash !== hash(password)) {
-          return { ok: false, error: 'Incorrect email or password.' };
+          return { ok: false, error: 'Incorrect email/CNIC or password.' };
+        }
+        /* 2FA demo mockup: any 6-digit code is accepted (no real secret).
+           Real authenticator verification needs a backend. */
+        if (u.twoFactorDemo && !twoFactorCode) {
+          return { ok: false, needsTwoFactor: true, error: 'Enter the 6-digit code from your authenticator app (demo: any 6 digits).' };
+        }
+        if (u.twoFactorDemo && !/^\d{6}$/.test(String(twoFactorCode).trim())) {
+          return { ok: false, needsTwoFactor: true, error: 'Enter a 6-digit code (demo: any 6 digits).' };
         }
         var s = {
-          userId: u.id, name: u.name, email: u.email, role: u.role, teacherId: u.teacherId || null,
+          userId: u.id, name: u.name, email: u.email || '', role: u.role, teacherId: u.teacherId || null,
+          campusIds: u.campusIds || [], personId: u.personId || null, cnic: u.cnic || '',
           exp: Date.now() + (remember ? 7 * DAY : 12 * 60 * 60 * 1000)
         };
         localStorage.setItem(KEY, JSON.stringify(s));
@@ -57,7 +77,8 @@
     guard: function (role) {
       var s = session();
       if (!s) { location.replace(root() + 'index.html'); return null; }
-      if (role && s.role !== role) { location.replace(root() + homeFor(s.role)); return null; }
+      /* the super admin passes every 'admin' page guard */
+      if (role && s.role !== role && !(role === 'admin' && s.role === 'superadmin')) { location.replace(root() + homeFor(s.role)); return null; }
       return s;
     },
 

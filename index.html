@@ -8,11 +8,11 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/tokens.css?v=4.0.1">
-<link rel="stylesheet" href="css/base.css?v=4.0.1">
-<link rel="stylesheet" href="css/layout.css?v=4.0.1">
-<link rel="stylesheet" href="css/components.css?v=4.0.1">
-<link rel="stylesheet" href="css/pages.css?v=4.0.1">
+<link rel="stylesheet" href="css/tokens.css?v=5.3.0">
+<link rel="stylesheet" href="css/base.css?v=5.3.0">
+<link rel="stylesheet" href="css/layout.css?v=5.3.0">
+<link rel="stylesheet" href="css/components.css?v=5.3.0">
+<link rel="stylesheet" href="css/pages.css?v=5.3.0">
 </head>
 <body class="login-body" data-root="">
   <button type="button" class="icon-btn login-theme" id="theme-cycle" aria-label="Change theme"></button>
@@ -22,13 +22,13 @@
       <div class="login-brand"><span class="sb-logo" id="login-logo"></span><span>EduDesk</span></div>
       <div>
         <h1>Sign in</h1>
-        <p class="muted">Use your admin or teacher account.</p>
+        <p class="muted">Admins, teachers and students sign in with email. Parents sign in with their CNIC.</p>
       </div>
 
       <form id="login-form" class="stack" novalidate>
         <div class="field">
-          <label for="email">Email</label>
-          <input class="input" id="email" type="email" autocomplete="username" placeholder="name@school.pk" required>
+          <label for="email">Email or CNIC</label>
+          <input class="input" id="email" type="text" autocomplete="username" placeholder="name@school.pk or 35202-1234567-1" required>
         </div>
         <div class="field">
           <label for="password">Password</label>
@@ -37,17 +37,25 @@
             <button type="button" class="icon-btn" id="toggle-pw" aria-label="Show password"></button>
           </div>
         </div>
+        <div class="field" id="twofactor-field" hidden>
+          <label for="twofactor-code">Authenticator code</label>
+          <input class="input" id="twofactor-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456" style="letter-spacing:4px;text-align:center;font-size:18px">
+          <span class="hint">Two-factor authentication is on for this account. Demo only: any 6 digits are accepted.</span>
+        </div>
         <label class="check"><input type="checkbox" id="remember"> Keep me signed in for 7 days</label>
         <div class="form-error" id="login-error" role="alert" hidden></div>
         <button class="btn btn-primary btn-block" type="submit" id="login-btn">Sign in</button>
       </form>
 
       <div class="demo-box">
-        <div class="demo-row"><span class="muted">Demo admin: admin@edudesk.pk</span><button type="button" class="btn btn-secondary btn-sm" data-fill="admin">Fill</button></div>
-        <div class="demo-row"><span class="muted">Demo teacher: teacher@edudesk.pk</span><button type="button" class="btn btn-secondary btn-sm" data-fill="teacher">Fill</button></div>
+        <div class="demo-row"><span class="muted">Super admin: super@edudesk.pk</span><button type="button" class="btn btn-secondary btn-sm" data-fill="superadmin">Fill</button></div>
+        <div class="demo-row"><span class="muted">Admin: admin@edudesk.pk</span><button type="button" class="btn btn-secondary btn-sm" data-fill="admin">Fill</button></div>
+        <div class="demo-row"><span class="muted">Teacher: teacher@edudesk.pk</span><button type="button" class="btn btn-secondary btn-sm" data-fill="teacher">Fill</button></div>
+        <div class="demo-row"><span class="muted">Student: student@edudesk.pk</span><button type="button" class="btn btn-secondary btn-sm" data-fill="student">Fill</button></div>
+        <div class="demo-row"><span class="muted">Parent: CNIC login</span><button type="button" class="btn btn-secondary btn-sm" data-fill="parent">Fill</button></div>
       </div>
     </div>
-    <p class="muted login-foot">Version 4.0.1 (batches, papers, money flow). Data is saved in this browser only. <a href="#" id="reset-demo">Reset demo data</a></p>
+    <p class="muted login-foot">Version 5.3.0 (multi-campus, roles, permission matrix, promotion, portals, award sheet, daily fees, fingerprint demo, thermal receipts, 2FA demo). Data is saved in this browser only. <a href="#" id="reset-demo">Reset demo data</a></p>
   </main>
 
 <script src="js/core/load.js" data-root="" data-page="login"></script>
