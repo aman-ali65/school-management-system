@@ -4,7 +4,8 @@
   var S = ED.storage, F = ED.fmt, U = ED.ui, I = ED.icons, h = F.esc, A = ED.audit, C = ED.charts;
   var today = F.today(), thisMonth = F.monthKey(today), d;
   var METHODS = ['Cash', 'Bank transfer', 'Cheque', 'JazzCash', 'Easypaisa'].map(function (m) { return { value: m, label: m }; });
-  async function fetchAll() { d = await ED.data.load(['expenses', 'expenseCategories']); }
+  var ctx;
+  async function fetchAll() { d = await ED.data.load(['expenses', 'expenseCategories', 'campuses']); ctx = await ED.data.context(session); }
   await fetchAll();
   var catName = function (id) { return (d.map.expenseCategories[id] || { name: '(deleted)' }).name; };
 
@@ -18,12 +19,13 @@
     var active = d.expenseCategories.filter(function (c) { return !c.isArchived || (x && c.id === x.categoryId); });
     if (!active.length) return U.toast('Create a category first (Categories tab).', 'info');
     var v = await U.form({
-      title: x ? 'Edit expense' : 'Add expense', size: 'wide', value: x || { date: today, method: 'Cash' },
+      title: x ? 'Edit expense' : 'Add expense', size: 'wide', value: x || { date: today, method: 'Cash', campusId: ctx.selectedCampusId !== 'all' ? ctx.selectedCampusId : (ctx.campuses[0] || {}).id },
       fields: [
         { name: 'categoryId', label: 'Category', type: 'select', required: true, placeholder: 'Choose category', options: active.map(function (c) { return { value: c.id, label: c.name }; }) },
         { name: 'amount', label: 'Amount (Rs)', type: 'number', required: true, min: 1, step: 50 },
         { name: 'date', label: 'Date', type: 'date', required: true, max: today },
         { name: 'method', label: 'Payment method', type: 'select', options: METHODS },
+        { name: 'campusId', label: 'Campus', type: 'select', required: true, options: ctx.campuses.map(function (c) { return { value: c.id, label: c.name }; }) },
         { name: 'description', label: 'Description', full: true, placeholder: 'e.g. Electricity bill for October' },
         { name: 'receipt', label: 'Receipt photo (optional)', type: 'file', full: true }
       ]
@@ -35,11 +37,11 @@
 
   function listTab(p) {
     p.innerHTML = '<div class="filters card card-pad"><div class="field"><label for="x-m">Month</label><input class="input" type="month" id="x-m" value="' + thisMonth + '"></div><div class="field"><label for="x-c">Category</label><select class="select" id="x-c"><option value="">All categories</option>' + U.options(d.expenseCategories, 'id', function (c) { return c.name; }) + '</select></div><div class="row" style="align-self:flex-end"><button type="button" class="btn btn-ghost" id="x-all">Show all months</button></div></div><div id="x-sum"></div><section class="card" id="x-tbl"></section>';
-    function rows() { var m = p.querySelector('#x-m').value, c = p.querySelector('#x-c').value; return d.expenses.filter(function (e) { return (!m || F.monthKey(e.date) === m) && (!c || e.categoryId === c); }).map(function (e) { return Object.assign({}, e, { cat: catName(e.categoryId) }); }).sort(function (a, b) { return b.date.localeCompare(a.date); }); }
+    function rows() { var m = p.querySelector('#x-m').value, c = p.querySelector('#x-c').value; return d.expenses.filter(function (e) { return ctx.inSelectedCampus(e.campusId || '') && (!m || F.monthKey(e.date) === m) && (!c || e.categoryId === c); }).map(function (e) { return Object.assign({}, e, { cat: catName(e.categoryId), campus: (d.map.campuses[e.campusId] || {}).name || '-' }); }).sort(function (a, b) { return b.date.localeCompare(a.date); }); }
     var tbl = U.table(p.querySelector('#x-tbl'), {
       rows: rows(), pageSize: 10, search: function (r) { return r.cat + ' ' + r.description + ' ' + r.method; }, searchPlaceholder: 'Search expenses',
       toolbar: '<div class="row" style="margin-left:auto">' + U.btn('Export CSV', { id: 'x-csv', small: true }) + '</div>',
-      columns: [{ key: 'date', label: 'Date', render: function (r) { return F.date(r.date); } }, { key: 'cat', label: 'Category', render: function (r) { return U.badge(r.cat, 'primary'); } }, { key: 'description', label: 'Description' }, { key: 'method', label: 'Method' }, { key: 'receipt', label: 'Receipt', sortable: false, render: function (r) { return r.receipt ? '<button type="button" class="btn btn-ghost btn-sm" data-receipt="' + h(r.id) + '">View</button>' : '<span class="muted">-</span>'; } }, { key: 'amount', label: 'Amount', num: true, render: function (r) { return F.currency(r.amount); } }],
+      columns: [{ key: 'date', label: 'Date', render: function (r) { return F.date(r.date); } }, { key: 'cat', label: 'Category', render: function (r) { return U.badge(r.cat, 'primary'); } }, { key: 'description', label: 'Description' }, { key: 'campus', label: 'Campus' }, { key: 'method', label: 'Method' }, { key: 'receipt', label: 'Receipt', sortable: false, render: function (r) { return r.receipt ? '<button type="button" class="btn btn-ghost btn-sm" data-receipt="' + h(r.id) + '">View</button>' : '<span class="muted">-</span>'; } }, { key: 'amount', label: 'Amount', num: true, render: function (r) { return F.currency(r.amount); } }],
       actions: [{ id: 'e', label: 'Edit expense', icon: 'settings', onClick: editExpense }, { id: 'x', label: 'Delete expense', icon: 'x', danger: true, onClick: async function (r) { var ok = await U.confirm({ title: 'Delete this expense?', message: F.currency(r.amount) + ' (' + r.cat + ') will be removed.', confirmLabel: 'Delete', danger: true }); if (!ok) return; await S.remove('expenses', r.id); A.log('delete', 'expenses', 'Deleted expense ' + F.currency(r.amount) + ' (' + r.cat + ')'); U.toast('Expense deleted', 'success'); reload(); } }],
       empty: { icon: 'expenses', title: 'No expenses for this selection', message: 'Use Add expense to record one.' }
     });

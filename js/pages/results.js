@@ -10,10 +10,27 @@
   var d, scale;
   var TYPES = [{ value: 'quiz', label: 'Quiz' }, { value: 'monthly', label: 'Monthly test' }, { value: 'mid', label: 'Mid-term' }, { value: 'final', label: 'Final' }, { value: 'other', label: 'Other test' }];
 
-  async function fetchAll() { d = await D.load(['exams', 'marks', 'students', 'classes', 'subjects', 'examImages', 'gradingScale']); scale = d.gradingScale; settings = await D.settings(); }
+  async function fetchAll() { d = await D.load(['exams', 'marks', 'students', 'classes', 'subjects', 'examImages', 'gradingScale', 'assignments', 'campuses']); scale = d.gradingScale; settings = await D.settings(); }
   function cn(id) { return F.className(d.map.classes[id]); }
   function sn(id) { return (d.map.subjects[id] || {}).name || '-'; }
   function canTeach(e) { return ctx.isAdmin || ctx.assignments.some(function (a) { return a.classId === e.classId && a.subjectId === e.subjectId; }); }
+  /* Exam campus: stored on the exam, falling back to its class (older data). */
+  function examCampusId(e) { return e.campusId || (d.map.classes[e.classId] || {}).campusId || ''; }
+  function campusName(id) { return ctx.campusName(id) || (d.map.campuses[id] || {}).name || ''; }
+  /* Admin/super may reach every allowed campus, not only the one selected in
+     the topbar (ctx.canAccess follows the topbar selection). Teacher: own classes. */
+  function canOpenExam(e) {
+    if (!ctx.isAdmin) return ctx.canAccess(e.classId) && canTeach(e);
+    var cid = examCampusId(e);
+    return cid ? ctx.allowedCampusIds.indexOf(cid) >= 0 : ctx.canAccess(e.classId);
+  }
+  function sortClasses(list) {
+    return list.slice().sort(function (a, b) {
+      var cur = (b.sessionId === ctx.activeId) - (a.sessionId === ctx.activeId);
+      return cur || (parseInt(a.name, 10) || 0) - (parseInt(b.name, 10) || 0) ||
+        String(a.name).localeCompare(String(b.name)) || String(a.section).localeCompare(String(b.section));
+    });
+  }
   function grade(p) { return D.gradeFor(p, scale); }
   function studentsOf(classId) { return d.students.filter(function (s) { return s.classId === classId && s.status === 'active'; }).sort(function (a, b) { return (Number(a.rollNo) || 0) - (Number(b.rollNo) || 0); }); }
   function typeLabel(t) { return (TYPES.filter(function (x) { return x.value === t; })[0] || {}).label || t; }
@@ -29,21 +46,46 @@
   }
 
   function examsTab(panel) {
-    var exams = d.exams.filter(function (e) { return ctx.canAccess(e.classId) && canTeach(e); });
-    panel.innerHTML = '<div class="filters card card-pad">' + (ctx.isAdmin ? '<div class="field"><label for="e-b">Batch</label><select class="select" id="e-b"><option value="">All batches</option>' + ctx.batches.map(function (b) { return '<option value="' + h(b.id) + '"' + (b.id === ctx.activeId ? ' selected' : '') + '>' + h(b.name) + (b.id === ctx.activeId ? ' (current)' : '') + '</option>'; }).join('') + '</select></div>' : '') + '<div class="field"><label for="e-c">Class</label><select class="select" id="e-c"><option value="">All classes</option>' + U.options(ctx.classes, 'id', F.className) + '</select></div>' +
+    var exams = d.exams.filter(canOpenExam);
+    var showAllCampuses = ctx.isSuper || ctx.campuses.length > 1;
+    var defaultCampus = '';
+    if (ctx.isAdmin) {
+      if (ctx.selectedCampusId !== 'all' && ctx.allowedCampusIds.indexOf(ctx.selectedCampusId) >= 0) defaultCampus = ctx.selectedCampusId;
+      else if (!showAllCampuses) defaultCampus = (ctx.campuses[0] || {}).id || '';
+    }
+    panel.innerHTML = '<div class="filters card card-pad">' +
+      (ctx.isAdmin ? '<div class="field"><label for="e-campus">Campus</label><select class="select" id="e-campus">' +
+        (showAllCampuses ? '<option value=""' + (defaultCampus ? '' : ' selected') + '>All campuses</option>' : '') +
+        ctx.campuses.map(function (c) { return '<option value="' + h(c.id) + '"' + (c.id === defaultCampus ? ' selected' : '') + '>' + h(c.name) + '</option>'; }).join('') + '</select></div>' : '') +
+      (ctx.isAdmin ? '<div class="field"><label for="e-b">Batch</label><select class="select" id="e-b"><option value="">All batches</option>' + ctx.batches.map(function (b) { return '<option value="' + h(b.id) + '"' + (b.id === ctx.activeId ? ' selected' : '') + '>' + h(b.name) + (b.id === ctx.activeId ? ' (current)' : '') + '</option>'; }).join('') + '</select></div>' : '') +
+      '<div class="field"><label for="e-c">Class</label><select class="select" id="e-c"></select></div>' +
       '<div class="field"><label for="e-s">Status</label><select class="select" id="e-s"><option value="">All</option><option value="pending">Pending</option><option value="extracted">Extracted</option><option value="verified">Verified</option><option value="published">Published</option></select></div></div><section class="card" id="e-tbl"></section>';
+    var campusEl = panel.querySelector('#e-campus'), classEl = panel.querySelector('#e-c');
+    function fillClasses() {
+      var camp = campusEl ? campusEl.value : '', keep = classEl.value;
+      var list = ctx.isAdmin
+        ? sortClasses(ctx.allClasses.filter(function (c) { return ctx.allowedCampusIds.indexOf(c.campusId) >= 0 && (!camp || c.campusId === camp); }))
+        : sortClasses(ctx.classes);
+      classEl.innerHTML = '<option value="">All classes</option>' + list.map(function (c) {
+        var label = F.className(c) + (!camp && ctx.isAdmin && campusName(c.campusId) ? ' - ' + campusName(c.campusId) : '');
+        return '<option value="' + h(c.id) + '"' + (c.id === keep ? ' selected' : '') + '>' + h(label) + '</option>';
+      }).join('');
+      if (keep && !list.some(function (c) { return c.id === keep; })) classEl.value = '';
+    }
+    fillClasses();
     function rows() {
-      var c = panel.querySelector('#e-c').value, s = panel.querySelector('#e-s').value, bq = panel.querySelector('#e-b'), bb = bq ? bq.value : '';
-      return exams.filter(function (e) { return (!c || e.classId === c) && (!s || e.status === s) && (!bb || (d.map.classes[e.classId] || {}).sessionId === bb); }).sort(function (a, b) { return b.date.localeCompare(a.date); }).map(function (e) {
+      var c = classEl.value, s = panel.querySelector('#e-s').value, bq = panel.querySelector('#e-b'), bb = bq ? bq.value : '', camp = campusEl ? campusEl.value : '';
+      return exams.filter(function (e) { return (!camp || examCampusId(e) === camp) && (!c || e.classId === c) && (!s || e.status === s) && (!bb || (d.map.classes[e.classId] || {}).sessionId === bb); }).sort(function (a, b) { return b.date.localeCompare(a.date); }).map(function (e) {
         var total = studentsOf(e.classId).length, entered = d.marks.filter(function (m) { return m.examId === e.id && (m.marks !== null || m.absent); }).length;
-        return { id: e.id, e: e, name: e.name, type: typeLabel(e.type), cls: cn(e.classId), subject: sn(e.subjectId), total: e.totalMarks, date: e.date, entered: entered, of: total, status: e.status };
+        return { id: e.id, e: e, name: e.name, type: typeLabel(e.type), cls: cn(e.classId), campus: campusName(examCampusId(e)) || '-', subject: sn(e.subjectId), total: e.totalMarks, date: e.date, entered: entered, of: total, status: e.status, hasQuestion: !!e.questionImage };
       });
     }
     var tbl = U.table(panel.querySelector('#e-tbl'), {
-      rows: rows(), pageSize: 10, search: function (r) { return [r.name, r.type, r.cls, r.subject].join(' '); }, searchPlaceholder: 'Search exams',
+      rows: rows(), pageSize: 10, search: function (r) { return [r.name, r.type, r.cls, r.campus, r.subject].join(' '); }, searchPlaceholder: 'Search exams',
       onRowClick: function (r) { location.hash = 'exam=' + r.id + (mode === 'upload' ? '&tab=papers' : ''); },
       columns: [
-        { key: 'name', label: 'Exam', render: function (r) { return '<div>' + h(r.name) + '</div><div class="cell-sub">' + h(r.type) + '</div>'; } },
+        { key: 'name', label: 'Exam', render: function (r) { return '<div>' + h(r.name) + '</div><div class="cell-sub">' + h(r.type) + (r.hasQuestion ? ' | Question paper attached' : '') + '</div>'; } },
+        { key: 'campus', label: 'Campus', render: function (r) { return r.campus === '-' ? '-' : U.badge(r.campus, 'primary'); } },
         { key: 'cls', label: 'Class' }, { key: 'subject', label: 'Subject' },
         { key: 'total', label: 'Total marks', num: true },
         { key: 'date', label: 'Date', render: function (r) { return F.date(r.date); } },
@@ -56,26 +98,126 @@
       ],
       empty: { icon: 'results', title: 'No exams yet', message: 'Use New exam to create the first one.' }
     });
+    if (campusEl) campusEl.addEventListener('change', function () { fillClasses(); tbl.setRows(rows()); });
     ['e-b', 'e-c', 'e-s'].forEach(function (id) { var el = panel.querySelector('#' + id); if (el) el.addEventListener('change', function () { tbl.setRows(rows()); }); });
   }
 
+  /* Campuses/classes/subjects this user may create an exam for.
+     Admin/super: every allowed campus. Teacher: only own class+subject assignments. */
+  function examFormCampuses() {
+    if (ctx.isAdmin) return ctx.campuses;
+    var seen = {}, out = [];
+    ctx.assignments.forEach(function (a) {
+      var cls = ctx.allClasses.filter(function (c) { return c.id === a.classId; })[0];
+      if (!cls || !cls.campusId || seen[cls.campusId]) return;
+      seen[cls.campusId] = 1;
+      out.push(ctx.allCampuses.filter(function (c) { return c.id === cls.campusId; })[0] || { id: cls.campusId, name: campusName(cls.campusId) || cls.campusId });
+    });
+    return out;
+  }
+  function examFormClasses(campusId) {
+    if (ctx.isAdmin) return sortClasses(ctx.allClasses.filter(function (c) { return c.campusId === campusId && ctx.allowedCampusIds.indexOf(c.campusId) >= 0; }));
+    var ids = {};
+    ctx.assignments.forEach(function (a) { ids[a.classId] = 1; });
+    return sortClasses(ctx.allClasses.filter(function (c) { return ids[c.id] && c.campusId === campusId; }));
+  }
+  function examFormSubjects(classId) {
+    var pool = ctx.isAdmin ? d.assignments : ctx.assignments, seen = {}, out = [];
+    pool.filter(function (a) { return a.classId === classId; }).forEach(function (a) {
+      if (seen[a.subjectId]) return; seen[a.subjectId] = 1;
+      var sub = ctx.subjects.filter(function (x) { return x.id === a.subjectId; })[0];
+      if (sub) out.push(sub);
+    });
+    out.sort(function (a, b) { return a.name.localeCompare(b.name); });
+    /* Admin may still set an exam for a class with no subject assignments yet. */
+    if (!out.length && ctx.isAdmin) out = ctx.subjects.slice();
+    return out;
+  }
+
   async function newExam() {
-    if (!ctx.assignments.length) return U.toast('No class and subject is assigned to you yet.', 'info');
-    var v = await U.form({
-      title: 'New exam', submitLabel: 'Create exam', size: 'wide', value: { type: 'quiz', totalMarks: 20, date: F.today() },
-      fields: [
-        { name: 'name', label: 'Exam name', required: true, placeholder: 'e.g. Quiz 4', full: true },
-        { name: 'type', label: 'Type', type: 'select', options: TYPES },
-        { name: 'totalMarks', label: 'Total marks', type: 'number', required: true, min: 1, max: 1000 },
-        { name: 'asg', label: 'Class and subject', type: 'select', required: true, placeholder: 'Choose', full: true, options: ctx.assignments.map(function (a) { return { value: a.id, label: 'Class ' + F.className(ctx.allClasses.filter(function (c) { return c.id === a.classId; })[0]) + ' - ' + ctx.subjects.filter(function (s) { return s.id === a.subjectId; })[0].name }; }) },
-        { name: 'date', label: 'Exam date', type: 'date', required: true }
+    var campuses = examFormCampuses();
+    if (!campuses.length) return U.toast(ctx.isAdmin ? 'No campus is assigned to you yet.' : 'No class and subject is assigned to you yet.', 'info');
+    var startCampus = campuses.some(function (c) { return c.id === ctx.selectedCampusId; })
+      ? ctx.selectedCampusId : campuses[0].id;
+    var question = { dataUrl: '', name: '', pending: null };
+    var body = document.createElement('div');
+    body.className = 'stack';
+    body.innerHTML = '<div class="form-grid">' +
+      '<div class="field full"><label for="ne-name">Exam name <span class="req">*</span></label><input class="input" id="ne-name" placeholder="e.g. Monthly Test - November"></div>' +
+      '<div class="field"><label for="ne-type">Type</label><select class="select" id="ne-type">' + TYPES.map(function (t) { return '<option value="' + h(t.value) + '">' + h(t.label) + '</option>'; }).join('') + '</select></div>' +
+      '<div class="field"><label for="ne-campus">Campus <span class="req">*</span></label><select class="select" id="ne-campus">' + U.options(campuses, 'id', function (c) { return c.name; }, startCampus) + '</select></div>' +
+      '<div class="field"><label for="ne-class">Class <span class="req">*</span></label><select class="select" id="ne-class"></select></div>' +
+      '<div class="field"><label for="ne-subject">Subject <span class="req">*</span></label><select class="select" id="ne-subject"></select></div>' +
+      '<div class="field"><label for="ne-date">Exam date <span class="req">*</span></label><input class="input" type="date" id="ne-date" value="' + F.today() + '"></div>' +
+      '<div class="field"><label for="ne-total">Total marks <span class="req">*</span></label><input class="input" type="number" id="ne-total" min="1" max="1000" value="20"></div>' +
+      '<div class="field full"><label for="ne-question">Question paper picture (optional)</label><input class="input" type="file" id="ne-question" accept="image/*">' +
+      '<span class="hint">Photo or scan of the question paper. It is shown on the exam page, separate from mark-list photos.</span><div id="ne-question-preview"></div></div>' +
+      '</div><div class="form-error" id="ne-error" role="alert" hidden></div>';
+    var campusEl = body.querySelector('#ne-campus'), classEl = body.querySelector('#ne-class'), subjectEl = body.querySelector('#ne-subject');
+    function fillSubjects() {
+      var subs = classEl.value ? examFormSubjects(classEl.value) : [];
+      subjectEl.innerHTML = subs.length ? U.options(subs, 'id', function (x) { return x.name; })
+        : '<option value="">No subjects for this class</option>';
+    }
+    function fillClasses() {
+      var list = examFormClasses(campusEl.value);
+      classEl.innerHTML = list.length ? list.map(function (c) { return '<option value="' + h(c.id) + '">' + h(F.className(c)) + '</option>'; }).join('')
+        : '<option value="">No classes in this campus</option>';
+      fillSubjects();
+    }
+    campusEl.addEventListener('change', fillClasses);
+    classEl.addEventListener('change', fillSubjects);
+    fillClasses();
+    body.querySelector('#ne-question').addEventListener('change', function (ev) {
+      var file = ev.target.files[0], preview = body.querySelector('#ne-question-preview');
+      question.dataUrl = ''; question.name = ''; question.pending = null; preview.innerHTML = '';
+      if (!file) return;
+      if (!/^image\//.test(file.type)) { U.toast('Please choose an image file for the question paper.', 'danger'); ev.target.value = ''; return; }
+      question.name = file.name;
+      question.pending = U.compressImage(file, 1000, 0.65).then(function (url) {
+        question.dataUrl = url;
+        preview.innerHTML = '<img class="thumb" alt="Question paper preview" src="' + url + '">';
+      }).catch(function () {
+        question.name = ''; ev.target.value = '';
+        U.toast('That file could not be read as an image.', 'danger');
+      });
+    });
+    var created = null;
+    await U.modal({
+      title: 'New exam', body: body, size: 'wide',
+      actions: [
+        { label: 'Cancel', variant: 'secondary', value: false },
+        { label: 'Create exam', variant: 'primary', value: true, onClick: async function (box) {
+          var err = box.querySelector('#ne-error');
+          function fail(m, id) { err.textContent = m; err.hidden = false; var el = id && box.querySelector('#' + id); if (el) { el.setAttribute('aria-invalid', 'true'); el.focus(); } return false; }
+          box.querySelectorAll('[aria-invalid]').forEach(function (x) { x.removeAttribute('aria-invalid'); });
+          err.hidden = true;
+          var name = box.querySelector('#ne-name').value.trim(), type = box.querySelector('#ne-type').value,
+            campusId = campusEl.value, classId = classEl.value, subjectId = subjectEl.value,
+            date = box.querySelector('#ne-date').value, total = Number(box.querySelector('#ne-total').value);
+          if (!name) return fail('Exam name is required.', 'ne-name');
+          if (!campusId || !campuses.some(function (c) { return c.id === campusId; })) return fail('Choose a campus.', 'ne-campus');
+          var cls = ctx.allClasses.filter(function (c) { return c.id === classId; })[0];
+          if (!cls || cls.campusId !== campusId) return fail('Choose a class in the selected campus.', 'ne-class');
+          if (!subjectId) return fail('Choose a subject.', 'ne-subject');
+          if (!ctx.isAdmin && !ctx.assignments.some(function (a) { return a.classId === classId && a.subjectId === subjectId; }))
+            return fail('That class and subject is not assigned to you.', 'ne-subject');
+          if (ctx.isAdmin && ctx.allowedCampusIds.indexOf(campusId) < 0) return fail('That campus is not assigned to you.', 'ne-campus');
+          if (!date) return fail('Exam date is required.', 'ne-date');
+          if (!total || isNaN(total) || total < 1 || total > 1000) return fail('Total marks must be between 1 and 1000.', 'ne-total');
+          if (question.pending) await question.pending;
+          created = await S.insert('exams', {
+            name: name, type: type, campusId: campusId, classId: classId, subjectId: subjectId,
+            totalMarks: total, date: date, status: 'pending', createdBy: ctx.teacherId || 'admin',
+            questionImage: question.dataUrl || '', questionImageName: question.dataUrl ? question.name : ''
+          });
+          A.log('create', 'results', 'Created exam ' + name + ' for class ' + F.className(cls) + ' ' + sn(subjectId) +
+            ' (' + campusName(campusId) + ')' + (question.dataUrl ? ' with question paper picture' : ''));
+        } }
       ]
     });
-    if (!v) return;
-    var a = ctx.assignments.filter(function (x) { return x.id === v.asg; })[0];
-    var row = await S.insert('exams', { name: v.name, type: v.type, classId: a.classId, subjectId: a.subjectId, totalMarks: v.totalMarks, date: v.date, status: 'pending', createdBy: ctx.teacherId || 'admin' });
-    A.log('create', 'results', 'Created exam ' + v.name + ' for ' + F.className(ctx.allClasses.filter(function (c) { return c.id === a.classId; })[0]));
-    U.toast('Exam created', 'success'); location.hash = 'exam=' + row.id;
+    if (!created) return;
+    U.toast('Exam created', 'success'); location.hash = 'exam=' + created.id;
   }
   async function delExam(r) {
     var ok = await U.confirm({ title: 'Delete ' + r.name + '?', message: 'All marks and photos of this exam are deleted.', confirmLabel: 'Delete exam', danger: true });
@@ -129,7 +271,7 @@
         return '<tr><td>' + h(sn(l.e.subjectId)) + '</td><td>' + h(l.e.name) + '</td><td class="n">' + (l.absent ? 'Absent' : l.marks === null ? '-' : l.marks) + '</td><td class="n">' + l.e.totalMarks + '</td><td class="n">' + (l.marks === null ? '-' : F.pct(l.marks / l.e.totalMarks * 100)) + '</td><td>' + (l.marks === null ? '-' : grade(l.marks / l.e.totalMarks * 100)) + '</td></tr>';
       }).join('');
       var remark = r.pct === null ? '' : (scale.filter(function (g) { return g.grade === r.grade; })[0] || {}).remarks || '';
-      return U.docHeader(settings, 'Report card', F.date(F.today())) + '<div class="grid box"><div>Student: <b>' + h(r.s.name) + '</b></div><div>Class: <b>' + h(F.className(c)) + '</b></div><div>Roll no: <b>' + h(r.s.rollNo) + '</b></div><div>Parent: <b>' + h(r.s.parentName || '-') + '</b></div></div>' +
+      return U.docHeader(settings, 'Report card', F.date(F.today())) + '<div class="grid box"><div>Student: <b>' + h(r.s.name) + '</b></div><div>Class: <b>' + h(F.className(c)) + '</b></div><div>Campus: <b>' + h(campusName((c || {}).campusId || r.s.campusId) || '-') + '</b></div><div>Roll no: <b>' + h(r.s.rollNo) + '</b></div><div>Parent: <b>' + h(r.s.parentName || '-') + '</b></div></div>' +
         '<table><thead><tr><th>Subject</th><th>Exam</th><th class="n">Marks</th><th class="n">Total</th><th class="n">%</th><th>Grade</th></tr></thead><tbody>' + (body || '<tr><td colspan="6">No published results yet.</td></tr>') + '</tbody>' +
         '<tfoot><tr class="tot"><td colspan="2">Overall</td><td class="n">' + (r.total ? r.obtained : '-') + '</td><td class="n">' + (r.total || '-') + '</td><td class="n">' + (r.pct === null ? '-' : F.pct(r.pct)) + '</td><td>' + h(r.grade || '-') + '</td></tr></tfoot></table>' +
         '<div class="grid box"><div>Position: <b>' + (r.rank ? r.rank + ' of ' + model.ranked : '-') + '</b></div><div>Result: <b>' + (r.pct === null ? '-' : r.pct >= settings.passPercent ? 'Pass' : 'Fail') + '</b></div><div>Remarks: <b>' + h(remark || '-') + '</b></div></div>' +
@@ -164,7 +306,7 @@
   async function showExam(id, tab) {
     await fetchAll();
     var e = d.map.exams[id];
-    if (!e || !ctx.canAccess(e.classId) || !canTeach(e)) { U.toast('That exam was not found or is not yours.', 'danger'); location.hash = ''; return; }
+    if (!e || !canOpenExam(e)) { U.toast('That exam was not found or is not yours.', 'danger'); location.hash = ''; return; }
     var studs = studentsOf(e.classId), work = {}, images = d.examImages.filter(function (x) { return x.examId === id; }), viewIdx = 0;
     d.marks.filter(function (m) { return m.examId === id; }).forEach(function (m) { work[m.studentId] = { marks: m.marks, absent: !!m.absent, conf: m.confidence, source: m.source || 'manual' }; });
     var published = e.status === 'published';
@@ -175,10 +317,14 @@
     if (e.status === 'verified' && canPublish) actions += U.btn('Publish result', { variant: 'primary', id: 'x-publish' });
     if (published && ctx.isAdmin) actions += U.btn('Unlock to edit', { id: 'x-unlock' });
     if (published && canMsg) actions += U.btn('Send to parents', { variant: 'whatsapp', icon: 'whatsapp', id: 'x-wa' });
+    var canEditQuestion = !published || ctx.isAdmin;
+    if (e.questionImage) actions += U.btn('Question paper', { icon: 'eye', id: 'x-question-view' });
+    if (canEditQuestion) actions += U.btn(e.questionImage ? 'Replace question paper' : 'Upload question paper', { icon: 'upload', id: 'x-question-upload' });
+    if (e.questionImage && canEditQuestion) actions += U.btn('Remove question paper', { icon: 'x', id: 'x-question-remove' });
     actions += U.btn('Print mark sheet', { id: 'x-print' }) + U.btn('Export CSV', { id: 'x-csv' });
 
     content.innerHTML = '<div><button type="button" class="btn btn-ghost btn-sm" id="x-back">&larr; All exams</button></div>' +
-      '<div class="page-head"><div><h1>' + h(e.name) + ' ' + U.statusBadge('exam', e.status) + '</h1><p class="muted">' + h(typeLabel(e.type)) + ' | Class ' + h(cn(e.classId)) + ' | ' + h(sn(e.subjectId)) + ' | ' + e.totalMarks + ' marks | ' + F.date(e.date) + '</p></div><div class="row" style="flex-wrap:wrap">' + actions + '</div></div>' +
+      '<div class="page-head"><div><h1>' + h(e.name) + ' ' + U.statusBadge('exam', e.status) + (campusName(examCampusId(e)) ? ' ' + U.badge(campusName(examCampusId(e)), 'primary') : '') + '</h1><p class="muted">' + h(typeLabel(e.type)) + (campusName(examCampusId(e)) ? ' | ' + h(campusName(examCampusId(e))) + ' campus' : '') + ' | Class ' + h(cn(e.classId)) + ' | ' + h(sn(e.subjectId)) + ' | ' + e.totalMarks + ' marks | ' + F.date(e.date) + '</p></div><div class="row" style="flex-wrap:wrap">' + actions + '</div></div>' +
       (published ? '<div class="callout good">' + I.svg('check', 18) + '<span>This result is published and locked.' + (ctx.isAdmin ? ' Use Unlock to edit if a correction is needed.' : ' Only the admin can change it.') + '</span></div>' : '') +
       (e.status === 'extracted' ? '<div class="callout warn">' + I.svg('info', 18) + '<span>Marks were read from photos. Check the red fields against the paper, then press Verify and save.</span></div>' : '') +
       '<div id="x-tabs"></div>';
@@ -419,6 +565,41 @@
 
     /* ---- header actions ---- */
     function on(btn, fn) { var el = document.getElementById(btn); if (el) el.addEventListener('click', fn); }
+    on('x-question-view', function () {
+      var body = document.createElement('div'); body.className = 'stack';
+      body.innerHTML = (e.questionImageName ? '<div class="small muted">' + h(e.questionImageName) + '</div>' : '') +
+        '<img class="viewer-img" style="max-height:none" alt="Question paper for ' + h(e.name) + '" src="' + e.questionImage + '">';
+      U.modal({ title: 'Question paper: ' + e.name, body: body, size: 'xl', actions: [
+        { label: 'Close', variant: 'secondary', value: false },
+        { label: 'Print', variant: 'primary', value: 'print', onClick: function () {
+          U.print(U.docHeader(settings, 'Question paper', e.name + ' | Class ' + cn(e.classId) + ' | ' + sn(e.subjectId) + (campusName(examCampusId(e)) ? ' | ' + campusName(examCampusId(e)) : '')) +
+            '<img alt="Question paper" style="width:100%" src="' + e.questionImage + '">', 'Question paper');
+          return false;
+        } }
+      ] });
+    });
+    on('x-question-upload', function () {
+      var inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
+      inp.onchange = async function () {
+        var file = inp.files[0]; if (!file) return;
+        if (!/^image\//.test(file.type)) return U.toast('Please choose an image file for the question paper.', 'danger');
+        try {
+          var url = await U.compressImage(file, 1000, 0.65);
+          await S.update('exams', id, { questionImage: url, questionImageName: file.name, campusId: examCampusId(e) });
+        } catch (err) { return U.toast('That file could not be read as an image.', 'danger'); }
+        A.log('update', 'results', (e.questionImage ? 'Replaced' : 'Uploaded') + ' question paper picture for ' + e.name +
+          ' (class ' + cn(e.classId) + ' ' + sn(e.subjectId) + (campusName(examCampusId(e)) ? ', ' + campusName(examCampusId(e)) : '') + ')');
+        U.toast('Question paper saved', 'success'); showExam(id, current);
+      };
+      inp.click();
+    });
+    on('x-question-remove', async function () {
+      var ok = await U.confirm({ title: 'Remove the question paper picture?', message: 'The exam and its marks stay. Only the question paper picture is removed.', confirmLabel: 'Remove picture', danger: true });
+      if (!ok) return;
+      await S.update('exams', id, { questionImage: '', questionImageName: '' });
+      A.log('delete', 'results', 'Removed question paper picture for ' + e.name);
+      U.toast('Question paper removed', 'success'); showExam(id, current);
+    });
     on('x-draft', async function () { if (await persist(e.status === 'extracted' ? 'extracted' : 'pending')) { A.log('update', 'results', 'Saved draft marks for ' + e.name); U.toast('Draft saved', 'success'); showExam(id, current); } });
     on('x-verify', async function () {
       var left = missing(); if (left.length) return U.toast(left.length + ' student(s) have no marks yet. Enter marks or tick Absent.', 'danger');
@@ -440,7 +621,7 @@
     on('x-csv', function () { var r = rowsDataSafe(); U.download(e.name + '-' + cn(e.classId) + '.csv', U.toCSV([['roll', 'student', 'marks', 'total', 'percentage', 'grade']].concat(r.map(function (x) { return [x.s.rollNo, x.s.name, x.w.absent ? 'Absent' : (x.w.marks === null || x.w.marks === undefined ? '' : x.w.marks), e.totalMarks, x.pct === null ? '' : Math.round(x.pct * 10) / 10, x.pct === null ? '' : grade(x.pct)]; }))), 'text/csv'); });
     on('x-print', function () {
       var r = rowsDataSafe();
-      U.print(U.docHeader(settings, 'Mark sheet', e.name + ' | Class ' + cn(e.classId) + ' | ' + sn(e.subjectId)) + '<table><thead><tr><th>Roll</th><th>Student</th><th class="n">Marks / ' + e.totalMarks + '</th><th class="n">%</th><th>Grade</th></tr></thead><tbody>' + r.map(function (x) { return '<tr><td>' + h(x.s.rollNo) + '</td><td>' + h(x.s.name) + '</td><td class="n">' + (x.w.absent ? 'Absent' : (x.w.marks === null || x.w.marks === undefined ? '-' : x.w.marks)) + '</td><td class="n">' + (x.pct === null ? '-' : F.pct(x.pct)) + '</td><td>' + (x.pct === null ? '-' : h(grade(x.pct))) + '</td></tr>'; }).join('') + '</tbody></table><div class="sig"><div>Subject teacher</div><div>Principal</div></div>', 'Mark sheet');
+      U.print(U.docHeader(settings, 'Mark sheet', e.name + ' | Class ' + cn(e.classId) + ' | ' + sn(e.subjectId) + (campusName(examCampusId(e)) ? ' | ' + campusName(examCampusId(e)) + ' campus' : '')) + '<table><thead><tr><th>Roll</th><th>Student</th><th class="n">Marks / ' + e.totalMarks + '</th><th class="n">%</th><th>Grade</th></tr></thead><tbody>' + r.map(function (x) { return '<tr><td>' + h(x.s.rollNo) + '</td><td>' + h(x.s.name) + '</td><td class="n">' + (x.w.absent ? 'Absent' : (x.w.marks === null || x.w.marks === undefined ? '-' : x.w.marks)) + '</td><td class="n">' + (x.pct === null ? '-' : F.pct(x.pct)) + '</td><td>' + (x.pct === null ? '-' : h(grade(x.pct))) + '</td></tr>'; }).join('') + '</tbody></table><div class="sig"><div>Subject teacher</div><div>Principal</div></div>', 'Mark sheet');
     });
     function rowsDataSafe() { return rowsData(); }
   }

@@ -221,6 +221,7 @@
       var conf = 0.55 + R() * 0.44;
       marks.push({ id: 'mrk-' + (++mid), examId: 'exm-q3', studentId: s.id, marks: conf < 0.6 ? null : Math.round(20 * (0.4 + R() * 0.55)), absent: false, source: 'ocr', confidence: Math.round(conf * 100) / 100 });
     });
+    exams.forEach(function (ex) { if (!ex.campusId) ex.campusId = classCampus[ex.classId] || ''; });
     put('exams', exams);
     put('marks', marks);
     put('examImages', []);
@@ -392,7 +393,7 @@
     S._writeList('users', users);
   }
 
-  /* New modules (e.g. Promotion in 5.3.1) gain their default permission rows
+  /* New modules (e.g. Promotion in 5.4.0) gain their default permission rows
      on existing saved data too; rows the super admin already changed are kept. */
   function ensurePermissionRows() {
     var S = ED.storage, now = new Date().toISOString();
@@ -408,13 +409,37 @@
   }
 
 
-  /* Existing saved data (pre-5.3.1) has no named monthly tests or demo papers:
+  /* Portal analytics is new in 5.4.0, but the Analytics module already
+     existed for admin/teacher, so existing saved data already holds
+     student/parent rows with view off (the old default) and
+     ensurePermissionRows() will not touch them. Turn view on once so
+     students/parents get the new page; after that the super admin's
+     matrix choice sticks (the flag stops this running again). */
+  function ensurePortalAnalytics() {
+    var S = ED.storage, now = new Date().toISOString();
+    try { if (localStorage.getItem('edudesk:portal-analytics-540')) return; } catch (e) {}
+    var rows = S._readList('rolePermissions');
+    if (!rows.length) return; /* fresh/migrating data seeds the new defaults */
+    var changed = false;
+    rows = rows.map(function (r) {
+      if ((r.role === 'student' || r.role === 'parent') && r.module === 'analytics' && !r.view) {
+        changed = true;
+        return Object.assign({}, r, { view: true, updatedAt: now });
+      }
+      return r;
+    });
+    if (changed) S._writeList('rolePermissions', rows);
+    try { localStorage.setItem('edudesk:portal-analytics-540', '1'); } catch (e) {}
+  }
+
+  /* Existing saved data (pre-5.4.0) has no named monthly tests or demo papers:
      add published Monthly Test exams + marks once, without touching anything else. */
   function ensureMonthlyDemo() {
     var S = ED.storage, F = ED.fmt, now = new Date().toISOString();
     var exams = S._readList('exams');
     if (!exams.length || exams.some(function (e) { return e.type === 'monthly'; })) return;
     var students = S._readList('students'), assignments = S._readList('assignments');
+    var classCampus = {}; S._readList('classes').forEach(function (c) { classCampus[c.id] = c.campusId; });
     if (!students.length || !assignments.length) return;
     var active = '';
     try { active = (JSON.parse(localStorage.getItem('edudesk:settings')) || {}).activeSessionId || ''; } catch (e) {}
@@ -424,7 +449,7 @@
     [['September', -35, 'exm-m'], ['October', -7, 'exm-mb']].forEach(function (mo) {
       asg.forEach(function (a, i) {
         var ex = { id: mo[2] + (i + 1), name: 'Monthly Test - ' + mo[0], type: 'monthly', classId: a.classId,
-          subjectId: a.subjectId, totalMarks: 25, date: F.addDays(today, mo[1]), status: 'published',
+          campusId: classCampus[a.classId] || '', subjectId: a.subjectId, totalMarks: 25, date: F.addDays(today, mo[1]), status: 'published',
           createdBy: a.teacherId, createdAt: now, updatedAt: now };
         if (exams.some(function (e) { return e.id === ex.id; })) return;
         exams.push(ex);
@@ -482,7 +507,7 @@
   }
 
 
-  /* 5.3.1 demo roles on existing saved data: one admin per campus and the
+  /* 5.4.0 demo roles on existing saved data: one admin per campus and the
      demo parent's four children (one per campus). Idempotent; customised
      assignments are left alone, the old combined junior@ admin is kept. */
   function ensureCampusRoles() {
@@ -559,17 +584,35 @@
     if (invChanged) S._writeList('feeInvoices', invoices);
   }
 
+
+  /* Exams created before campus-wise results have no campusId: fill it from
+     the exam's class. Idempotent; exams that already carry one are kept. */
+  function ensureExamCampus() {
+    var S = ED.storage;
+    var exams = S._readList('exams');
+    if (!exams.length || !exams.some(function (e) { return !e.campusId; })) return;
+    var classCampus = {};
+    S._readList('classes').forEach(function (c) { classCampus[c.id] = c.campusId; });
+    var changed = false;
+    exams = exams.map(function (e) {
+      if (e.campusId || !classCampus[e.classId]) return e;
+      changed = true;
+      return Object.assign({}, e, { campusId: classCampus[e.classId] });
+    });
+    if (changed) S._writeList('exams', exams);
+  }
+
   window.ED = window.ED || {};
   ED.seed = {
     VERSION: VERSION,
     ensure: function () {
       var v = localStorage.getItem(FLAG);
-      if (v === VERSION) { ensurePermissionRows(); ensureMonthlyDemo(); ensureDailyPayments(); ensureCampusRoles(); return Promise.resolve(); }
+      if (v === VERSION) { ensurePermissionRows(); ensurePortalAnalytics(); ensureMonthlyDemo(); ensureDailyPayments(); ensureCampusRoles(); ensureExamCampus(); return Promise.resolve(); }
       if (v === '2') { migrate2to3(); migrate3to4(); migrate4to5(); localStorage.setItem(FLAG, VERSION); }
       else if (v === '3') { migrate3to4(); migrate4to5(); localStorage.setItem(FLAG, VERSION); }
       else if (v === '4') { migrate4to5(); localStorage.setItem(FLAG, VERSION); }
       else build();
-      ensurePermissionRows(); ensureMonthlyDemo(); ensureDailyPayments(); ensureCampusRoles();
+      ensurePermissionRows(); ensurePortalAnalytics(); ensureMonthlyDemo(); ensureDailyPayments(); ensureCampusRoles(); ensureExamCampus();
       return Promise.resolve();
     },
     reset: function () {

@@ -37,7 +37,7 @@
     '<section class="card card-pad"><div class="row" style="flex-wrap:wrap;gap:8px">' +
     (ctx.can('attendance', 'view') ? '<a class="btn btn-secondary" href="attendance.html">My attendance</a>' : '') +
     (ctx.can('results', 'view') ? '<a class="btn btn-secondary" href="results.html">My results and papers</a>' : '') +
+    (ctx.can('analytics', 'view') ? '<a class="btn btn-secondary" href="analytics.html">My analytics</a>' : '') +
     (ctx.can('fees', 'view') ? '<a class="btn btn-secondary" href="fees.html">My fees</a>' : '') +
-    (ctx.can('assignments', 'view') ? '<a class="btn btn-secondary" href="assignments.html">Assignments</a>' : '') +
     '</div></section>';
 })();

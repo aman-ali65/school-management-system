@@ -8,7 +8,7 @@
 
   var d;
   async function fetchAll() {
-    d = await D.load(['students', 'classes', 'sessions', 'campuses', 'assignments', 'feeStructures']);
+    d = await D.load(['students', 'classes', 'sessions', 'campuses', 'assignments', 'feeStructures', 'feePlans']);
     ctx = await D.context(session);
   }
   await fetchAll();
@@ -49,8 +49,11 @@
       .map(function (s) { return { student: s, outcome: 'promote', roll: s.rollNo || '', added: false }; });
   }
   function counts() {
-    var c = { promote: 0, repeat: 0, leave: 0 };
-    state.rows.forEach(function (r) { c[r.outcome]++; });
+    var c = { promote: 0, repeat: 0, leave: 0, newStudents: 0 };
+    state.rows.forEach(function (r) {
+      c[r.outcome]++;
+      if (r.isNew && r.outcome !== 'leave') c.newStudents++;
+    });
     return c;
   }
 
@@ -115,8 +118,10 @@
         '<td class="col-check"><label class="check"><input type="checkbox" data-include="' + i + '"' +
           (r.outcome !== 'leave' ? ' checked' : '') + ' aria-label="Include ' + h(s.name) + '"></label></td>' +
         '<td data-label="Student"><div class="cell-main">' + U.avatar(s.name) + '<div><div>' + h(s.name) +
-          (r.added ? ' ' + U.badge('Added from ' + label(from)) : '') + '</div>' +
-          '<div class="cell-sub">Roll ' + h(s.rollNo || '-') + ' | ' + h(label(from)) + '</div></div></div></td>' +
+          (r.isNew ? ' ' + U.badge('New student', 'primary') : r.added ? ' ' + U.badge('Added from ' + label(from)) : '') + '</div>' +
+          '<div class="cell-sub">' + (r.isNew
+            ? 'Roll ' + h(r.roll || '-') + ' | New admission'
+            : 'Roll ' + h(s.rollNo || '-') + ' | ' + h(label(from))) + '</div></div></div></td>' +
         '<td data-label="Outcome"><select class="select" data-outcome="' + i + '" aria-label="Outcome for ' + h(s.name) + '">' +
           ['promote', 'repeat', 'leave'].map(function (o) {
             return '<option value="' + o + '"' + (r.outcome === o ? ' selected' : '') + '>' +
@@ -130,19 +135,22 @@
     reviewEl.innerHTML =
       '<div class="card-head"><h3>' + h(F.className(src)) + ' | ' + h(F.batchName(state.batchId)) + ' | ' +
         h(ctx.campusName(state.campusId)) + '</h3>' +
-        U.badge(c.promote + ' promote | ' + c.repeat + ' repeat | ' + c.leave + ' leave', 'primary') + '</div>' +
+        U.badge(c.promote + ' promote | ' + c.repeat + ' repeat | ' + c.leave + ' leave' +
+          (c.newStudents ? ' | ' + c.newStudents + ' new' : ''), 'primary') + '</div>' +
       (state.rows.length
         ? '<div class="table-wrap"><table class="table rowcards"><thead><tr><th class="col-check"></th><th>Student</th><th>Outcome</th><th>New roll no</th></tr></thead><tbody>' + rowsHtml + '</tbody></table></div>'
-        : U.empty('students', 'No active students in this class', 'Choose another class, or add a student from another class below.')) +
+        : U.empty('students', 'No active students in this class', 'Choose another class, add a student from another class below, or add a brand-new student.')) +
       '<div class="card-pad stack">' +
-        (cand.length
-          ? '<div class="row" style="flex-wrap:wrap;align-items:flex-end">' +
-              '<div class="field grow" style="min-width:220px"><label for="p-add">Add a student from another class (same batch and campus)</label>' +
+        '<div class="row" style="flex-wrap:wrap;align-items:flex-end">' +
+          (cand.length
+            ? '<div class="field grow" style="min-width:220px"><label for="p-add">Add a student from another class (same batch and campus)</label>' +
               '<select class="select" id="p-add">' + cand.map(function (s) {
                 return '<option value="' + h(s.id) + '">' + h(s.name) + ' (' + h(label(d.map.classes[s.classId])) + ', roll ' + h(s.rollNo || '-') + ')</option>';
               }).join('') + '</select></div>' +
-              U.btn('Add to list', { icon: 'plus', id: 'p-add-btn' }) + '</div>'
-          : '') +
+              U.btn('Add to list', { icon: 'plus', id: 'p-add-btn' })
+            : '') +
+          U.btn('Add new student', { icon: 'plus', id: 'p-add-new' }) +
+        '</div>' +
         '<div class="row-between" style="flex-wrap:wrap;gap:var(--s3)">' +
           '<div class="small muted" id="p-summary"></div>' +
           U.btn('Review and promote', { variant: 'primary', icon: 'check', id: 'p-go' }) +
@@ -157,14 +165,60 @@
       state.rows.push({ student: s, outcome: 'promote', roll: s.rollNo || '', added: true });
       renderReview();
     });
+    document.getElementById('p-add-new').addEventListener('click', addNewStudent);
     document.getElementById('p-go').addEventListener('click', execute);
+  }
+
+  /* Next free roll in the review list: one past the highest roll in use. */
+  function nextRoll() {
+    var max = 0;
+    state.rows.forEach(function (r) {
+      var n = parseInt(r.roll, 10);
+      if (!isNaN(n) && n > max) max = n;
+    });
+    return String(max + 1);
+  }
+
+  /* A brand-new admission joins the target class/batch on confirm. Until
+     then the student only exists as a pending row in this list: setting the
+     outcome to Leave (or leaving this page) creates no enrollment. */
+  async function addNewStudent() {
+    var src = sourceClass();
+    if (!src) return;
+    var classId = state.classId;
+    var existing = d.students.concat(state.rows
+      .filter(function (r) { return r.isNew; })
+      .map(function (r) { return r.student; }));
+    var values = await ED.studentForm.openAdd({
+      title: 'Add new student',
+      feePlans: d.feePlans,
+      existingStudents: existing,
+      submitLabel: 'Add to list',
+      note: 'This student is new to the school. They will join ' +
+        (tclassEl.value.trim() || 'the target class') + ' in batch ' +
+        (tbatchEl.value.trim() || 'the target batch') + ' at ' + ctx.campusName(state.campusId) +
+        ' when you press Review and promote and confirm. Nothing is saved until then; ' +
+        'you can change their roll number in the list, or set the outcome to Leave to drop them.'
+    });
+    if (!values || state.classId !== classId) return;
+    var roll = nextRoll();
+    state.rows.push({
+      student: Object.assign({}, values, {
+        id: 'pending-' + S.uid(), personId: 'per-' + S.uid(), classId: state.classId, rollNo: roll
+      }),
+      outcome: 'promote', roll: roll, added: true, isNew: true
+    });
+    renderReview();
+    U.toast(values.name + ' added to the list with roll ' + roll + '. They join the target class when you confirm the promotion.', 'success');
   }
   function paintSummary() {
     var el = document.getElementById('p-summary');
     if (!el) return;
     var c = counts();
     el.textContent = c.promote + ' to promote to ' + (tclassEl.value.trim() || '?') + ', ' + c.repeat +
-      ' to repeat, ' + c.leave + ' to leave - target batch ' + (tbatchEl.value.trim() || '?') + '.';
+      ' to repeat, ' + c.leave + ' to leave' +
+      (c.newStudents ? ' (including ' + c.newStudents + ' new student' + (c.newStudents === 1 ? '' : 's') + ')' : '') +
+      ' - target batch ' + (tbatchEl.value.trim() || '?') + '.';
   }
 
   reviewEl.addEventListener('change', function (e) {
@@ -248,8 +302,23 @@
     }
     await fetchAll();
 
-    /* duplicates: already enrolled in the target batch (any class) */
+    /* a pending new student must still not duplicate a B-form already in the
+       system (checked again against the freshly loaded students) */
+    var newDupes = included.filter(function (r) {
+      return r.isNew && r.student.bForm && d.students.some(function (s) {
+        return F.digits(s.bForm) && F.digits(s.bForm) === F.digits(r.student.bForm);
+      });
+    });
+    if (newDupes.length) {
+      return U.toast('Another child already has the B-form of: ' +
+        newDupes.map(function (r) { return r.student.name; }).join(', ') +
+        '. Remove the new-student row (outcome Leave) and add the existing student instead.', 'danger');
+    }
+
+    /* duplicates: already enrolled in the target batch (any class).
+       Pending new students are not in d.students and are never duplicates. */
     var dupes = included.filter(function (r) {
+      if (r.isNew) return false;
       var pid = r.student.personId || r.student.id;
       return d.students.some(function (s) { return (s.personId || s.id) === pid && s.sessionId === batch.id; });
     });
@@ -304,11 +373,14 @@
     }
 
     var c = counts();
+    var newWork = work.filter(function (r) { return r.isNew; });
     var ok = await U.confirm({
       title: 'Promote ' + F.className(src) + ' to batch ' + batch.name + '?',
       message: work.filter(function (r) { return r.outcome === 'promote'; }).length + ' promote to ' + tclassLabel + ', ' +
         work.filter(function (r) { return r.outcome === 'repeat'; }).length + ' repeat in the same class name, ' +
         c.leave + ' leave (no new enrollment)' +
+        (newWork.length ? ', including ' + newWork.length + ' new student' + (newWork.length === 1 ? '' : 's') +
+          ' (' + newWork.map(function (r) { return r.student.name; }).join(', ') + ') joining as a new admission' : '') +
         (dupes.length ? ', ' + dupes.length + ' skipped as duplicates' : '') +
         '. New enrollments are created in batch ' + batch.name + ' at ' + ctx.campusName(state.campusId) +
         '; the ' + F.batchName(state.batchId) + ' records stay untouched as history.',
@@ -316,7 +388,7 @@
     });
     if (!ok) return;
 
-    var createdClasses = [], destByLabel = {}, promoted = 0, repeated = 0, promoteClassId = '';
+    var createdClasses = [], destByLabel = {}, promoted = 0, repeated = 0, newCount = 0, promoteClassId = '';
     for (var i = 0; i < work.length; i++) {
       var r = work[i], key = r.destLabel.toLowerCase();
       if (!destByLabel[key]) {
@@ -326,19 +398,26 @@
       }
       var dest = destByLabel[key];
       if (r.outcome === 'promote') { promoted++; promoteClassId = dest.id; } else repeated++;
+      if (r.isNew) newCount++;
       var rec = { personId: r.student.personId || r.student.id, rollNo: String(r.roll).trim(), status: 'active',
         classId: dest.id, sessionId: batch.id, campusId: dest.campusId || state.campusId,
-        admissionDate: F.today(), addedBy: session.userId, promotedFrom: r.student.id };
+        admissionDate: F.today(), addedBy: session.userId,
+        promotedFrom: r.isNew ? '' : r.student.id };
+      if (r.isNew) rec.source = 'promotion-new';
       PERSON_FIELDS.forEach(function (f) { rec[f] = r.student[f]; });
+      if (r.isNew || r.student.picture) rec.picture = r.student.picture || '';
       var inserted = await S.insert('students', rec);
       d.students.push(inserted);
     }
     A.log('create', 'promotion',
       'Promoted ' + F.className(src) + ' (' + F.batchName(state.batchId) + ', ' + ctx.campusName(state.campusId) + ') to batch ' + batch.name +
       ': ' + promoted + ' promoted to ' + tclassLabel + ', ' + repeated + ' repeated, ' + c.leave + ' left' +
+      (newCount ? ', including ' + newCount + ' new student' + (newCount === 1 ? '' : 's') +
+        ' (' + newWork.map(function (r) { return r.student.name; }).join(', ') + ')' : '') +
       (dupes.length ? ', ' + dupes.length + ' skipped (already in ' + batch.name + ')' : '') +
       (createdClasses.length ? '. Created class(es): ' + createdClasses.join(', ') : ''));
-    U.toast('Promotion done: ' + promoted + ' promoted, ' + repeated + ' repeated.', 'success');
+    U.toast('Promotion done: ' + promoted + ' promoted, ' + repeated + ' repeated' +
+      (newCount ? ', including ' + newCount + ' new student' + (newCount === 1 ? '' : 's') : '') + '.', 'success');
 
     await fetchAll();
     buildRows();
@@ -347,6 +426,8 @@
       '<section class="card card-pad stack" style="margin-top:var(--s3)">' +
         '<div class="callout good">' + ED.icons.svg('check', 18) + '<span><b>Promotion complete.</b> ' +
           promoted + ' student(s) promoted to ' + h(tclassLabel) + ', ' + repeated + ' repeating, ' + c.leave + ' left' +
+          (newCount ? ', including ' + newCount + ' new student' + (newCount === 1 ? '' : 's') +
+            ' (' + h(newWork.map(function (r) { return r.student.name; }).join(', ')) + ')' : '') +
           (dupes.length ? ', ' + dupes.length + ' skipped (already enrolled in ' + h(batch.name) + ')' : '') +
           ' in batch ' + h(batch.name) + ' at ' + h(ctx.campusName(state.campusId)) + '.' +
           (createdClasses.length ? ' Created class(es) ' + h(createdClasses.join(', ')) + ' with the source class teacher, subjects and fee heads copied.' : '') +

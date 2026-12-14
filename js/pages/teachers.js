@@ -22,7 +22,7 @@
       { key: 'phone', label: 'Phone' },
       { key: 'campus', label: 'Campus' },
       { key: 'classes', label: 'Classes' },
-      { key: 'count', label: 'Assignments', num: true },
+      { key: 'count', label: 'Classes taught', num: true },
       { key: 'salary', label: 'Base salary', num: true, render: function (r) { return F.currency(r.salary); } },
       { key: 'selfEdit', label: 'Edits own profile', render: function (r) { return r.selfEdit ? U.badge('Allowed', 'primary') : U.badge('Admin only'); } },
       { key: 'status', label: 'Status', render: function (r) { return U.statusBadge('active', r.status); } }
@@ -30,7 +30,7 @@
     actions: [
       { id: 'edit', label: 'Edit teacher', icon: 'settings', onClick: function (r) { edit(r.t); } },
       { id: 'selfedit', label: 'Allow or block profile editing', icon: 'eye', onClick: async function (r) { await S.update('teachers', r.id, { canEditProfile: !r.selfEdit }); A.log('update', 'teacher', (r.selfEdit ? 'Blocked' : 'Allowed') + ' profile editing for ' + r.name); U.toast(r.name + (r.selfEdit ? ' can no longer edit their profile' : ' can now edit their own profile'), 'success'); refresh(); } },
-      { id: 'assign', label: 'Assign classes', icon: 'assignments', onClick: function (r) { location.href = 'assignments.html?teacher=' + r.id; } },
+      { id: 'assign', label: 'Classes and subjects', icon: 'classes', onClick: function () { location.href = 'classes.html'; } },
       { id: 'pw', label: 'Reset password', icon: 'key', onClick: function (r) { resetPw(r.t); } },
       { id: 'toggle', label: 'Activate or deactivate', icon: 'user', onClick: function (r) { toggle(r.t); } },
       { id: 'del', label: 'Delete teacher', icon: 'x', danger: true, onClick: function (r) { del(r.t); } }

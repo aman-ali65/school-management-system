@@ -32,21 +32,47 @@
   }).join('');
 
   var admins = d.users.filter(function (u) { return u.role === 'admin'; });
+  function assignedText(n) {
+    if (!n) return 'No campuses assigned';
+    return n + ' of ' + d.campuses.length + (d.campuses.length === 1 ? ' campus' : ' campuses') + ' assigned';
+  }
+  function pillStyle(on) {
+    return 'gap:8px;padding:6px 12px 6px 8px;border:1px solid ' + (on ? 'var(--primary)' : 'var(--border)') +
+      ';border-radius:var(--radius-pill);background:' + (on ? 'var(--primary-soft)' : 'var(--bg-hover)') +
+      ';cursor:pointer;font-size:13px;max-width:100%';
+  }
   var assignRows = admins.map(function (u) {
+    var assigned = (u.campusIds || []).filter(function (id) {
+      return d.campuses.some(function (c) { return c.id === id; });
+    }).length;
     var boxes = d.campuses.map(function (c) {
       var on = (u.campusIds || []).indexOf(c.id) >= 0;
-      return '<label class="check"><input type="checkbox" data-campus-user="' + h(u.id) + '" value="' + h(c.id) + '"' +
-        (on ? ' checked' : '') + '><span>' + h(c.name) + '</span></label>';
-    }).join(' ');
-    return '<li class="list-item"><div><div class="list-title">' + h(u.name) + '</div>' +
-      '<div class="list-sub">' + h(u.email || '') + '</div>' +
-      '<div class="row" style="flex-wrap:wrap;gap:12px;margin-top:6px">' + boxes + '</div></div></li>';
+      return '<label class="row" data-campus-pill style="' + pillStyle(on) + '">' +
+        '<span class="switch"><input type="checkbox" data-campus-user="' + h(u.id) + '" value="' + h(c.id) + '"' +
+        (on ? ' checked' : '') + ' aria-label="' + h('Assign ' + u.name + ' to ' + c.name) + '"><span></span></span>' +
+        '<span style="overflow-wrap:anywhere">' + h(c.name) + '</span></label>';
+    }).join('');
+    return '<li class="list-item" data-admin-row="' + h(u.id) + '" style="align-items:flex-start;flex-wrap:wrap;gap:12px 20px;padding:14px 0">' +
+      '<div class="row" style="align-items:flex-start;gap:12px;flex:1 1 240px;min-width:min(260px,100%)">' + U.avatar(u.name) +
+      '<div style="min-width:0">' +
+      '<div class="row" style="flex-wrap:wrap;gap:8px"><span class="list-title" style="font-weight:500;overflow-wrap:anywhere">' + h(u.name) + '</span>' +
+      U.badge('Admin', 'primary') + (u.status === 'inactive' ? U.badge('Inactive') : '') + '</div>' +
+      '<div class="list-sub" style="overflow-wrap:anywhere">' + h(u.email || 'No email') + '</div>' +
+      '<div class="list-sub" style="margin-top:4px"><span data-assigned-count' + (assigned ? '' : ' style="color:var(--danger)"') + '>' +
+      h(assignedText(assigned)) + '</span> <span class="badge badge-present" data-saved hidden>Saved</span></div>' +
+      '</div></div>' +
+      '<div class="chip-row" style="flex:2 1 320px;min-width:min(320px,100%)">' + boxes + '</div></li>';
   }).join('');
 
   document.getElementById('content').innerHTML =
     U.pageHead('Permissions', 'The super admin decides what each role can see and change. Changes save at once and apply to menus and pages. The super admin always has full access.') +
-    '<section class="card"><div class="card-head"><h3>Admin campus assignment</h3></div>' +
-    (assignRows ? '<ul class="list">' + assignRows + '</ul>' : U.empty('teachers', 'No campus admins yet', '')) + '</section>' +
+    '<section class="card"><div class="card-head" style="align-items:flex-start;flex-wrap:wrap"><div>' +
+    '<h3>Admin campus assignment</h3>' +
+    '<p class="muted small" style="margin-top:2px">Choose which campuses each campus admin can access. Changes save immediately.</p></div>' +
+    U.badge(admins.length + (admins.length === 1 ? ' admin' : ' admins'), 'primary') + '</div>' +
+    '<div class="card-body" style="padding-top:0">' +
+    (assignRows ? '<ul class="list">' + assignRows + '</ul>' : U.empty('teachers', 'No campus admins yet', 'Create an admin user first, then assign their campuses here.')) +
+    '</div></section>' +
     matrix;
 
   document.getElementById('content').addEventListener('change', async function (e) {
@@ -67,12 +93,30 @@
     var box = e.target.closest('[data-campus-user]');
     if (box) {
       var uid = box.dataset.campusUser;
-      var ids = Array.prototype.slice.call(document.querySelectorAll('[data-campus-user="' + uid + '"]:checked')).map(function (x) { return x.value; });
+      var rowEl = box.closest('[data-admin-row]');
+      var ids = Array.prototype.slice.call(rowEl.querySelectorAll('[data-campus-user]:checked')).map(function (x) { return x.value; });
       var user = d.users.filter(function (u) { return u.id === uid; })[0];
       await S.update('users', uid, { campusIds: ids });
       if (user) user.campusIds = ids;
       var names = ids.map(function (id) { var c = d.campuses.filter(function (x) { return x.id === id; })[0]; return c ? c.name : id; });
       A.log('update', 'permissions', 'Admin ' + (user ? user.name : uid) + ' assigned campuses: ' + (names.join(', ') || 'none'));
+      if (rowEl) {
+        rowEl.querySelectorAll('[data-campus-user]').forEach(function (x) {
+          var pill = x.closest('[data-campus-pill]');
+          if (pill) pill.style.cssText = pillStyle(x.checked);
+        });
+        var countEl = rowEl.querySelector('[data-assigned-count]');
+        if (countEl) {
+          countEl.textContent = assignedText(ids.length);
+          countEl.style.color = ids.length ? '' : 'var(--danger)';
+        }
+        var savedEl = rowEl.querySelector('[data-saved]');
+        if (savedEl) {
+          savedEl.hidden = false;
+          clearTimeout(rowEl._savedTimer);
+          rowEl._savedTimer = setTimeout(function () { savedEl.hidden = true; }, 2000);
+        }
+      }
       U.toast('Campus assignment saved', 'success');
     }
   });

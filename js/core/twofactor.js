@@ -101,6 +101,18 @@
     currentUser(session).then(function (u) { paint(!!(u && u.twoFactorDemo)); });
   }
 
+  /* Shared entry point for every role (account menu, Settings, profile):
+     opens setup when off, turn-off (code required) when on. */
+  function open(session, done) {
+    return currentUser(session).then(function (u) {
+      if (u && u.twoFactorDemo) openDisable(session, done);
+      else openEnable(session, done);
+    });
+  }
+  function isEnabled(session) {
+    return currentUser(session).then(function (u) { return !!(u && u.twoFactorDemo); });
+  }
+
   window.ED = window.ED || {};
-  ED.twoFactor = { render: render, openEnable: openEnable, openDisable: openDisable };
+  ED.twoFactor = { render: render, open: open, isEnabled: isEnabled, openEnable: openEnable, openDisable: openDisable };
 })();

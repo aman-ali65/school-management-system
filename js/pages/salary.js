@@ -4,7 +4,9 @@
   var S = ED.storage, F = ED.fmt, U = ED.ui, I = ED.icons, h = F.esc, A = ED.audit, D = ED.data;
   var today = F.today(), thisMonth = F.monthKey(today), settings, d;
   var METHODS = ['Bank transfer', 'Cash', 'Cheque', 'JazzCash', 'Easypaisa'].map(function (m) { return { value: m, label: m }; });
-  async function fetchAll() { d = await D.load(['teachers', 'salaries', 'advances', 'teacherAttendance']); settings = await D.settings(); }
+  var ctx;
+  async function fetchAll() { d = await D.load(['teachers', 'salaries', 'advances', 'teacherAttendance']); settings = await D.settings(); ctx = await D.context(session); }
+  function teacherInCampus(id) { var t = d.map.teachers[id]; return !t || ctx.inSelectedCampus(t.campusId || ''); }
   await fetchAll();
   var tname = function (id) { return (d.map.teachers[id] || { name: '(deleted)' }).name; };
 
@@ -25,7 +27,7 @@
 
   function salaryTab(p) {
     p.innerHTML = '<div class="filters card card-pad"><div class="field"><label for="s-m">Month</label><input class="input" type="month" id="s-m" value="' + thisMonth + '"></div></div><div id="s-stats"></div><section class="card" id="s-tbl"></section>';
-    function rows() { var m = p.querySelector('#s-m').value; return d.salaries.filter(function (s) { return s.month === m; }).map(function (s) { return Object.assign({}, s, { name: tname(s.teacherId) }); }); }
+    function rows() { var m = p.querySelector('#s-m').value; return d.salaries.filter(function (s) { return s.month === m && teacherInCampus(s.teacherId); }).map(function (s) { return Object.assign({}, s, { name: tname(s.teacherId) }); }); }
     var tbl = U.table(p.querySelector('#s-tbl'), {
       rows: rows(), pageSize: 12, search: function (r) { return r.name; }, searchPlaceholder: 'Search teacher',
       columns: [

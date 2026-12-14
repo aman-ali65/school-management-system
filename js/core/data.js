@@ -12,14 +12,14 @@
 
   /* Permission-matrix modules. Ids match the sidebar menu ids in shell.js. */
   var MODULES = [
-    ['dashboard', 'Dashboard'], ['classes', 'Classes and subjects'], ['assignments', 'Assignments'],
-    ['timetable', 'Timetable'], ['students', 'Students'], ['promotion', 'Promotion'], ['teachers', 'Teachers'],
+    ['dashboard', 'Dashboard'], ['classes', 'Classes and subjects'],
+    ['timetable', 'Timetable'], ['students', 'Students'], ['promotion', 'Promotion'], ['registration-links', 'Registration links'], ['teachers', 'Teachers'],
     ['attendance', 'Mark attendance'], ['fingerprint', 'Fingerprint attendance'], ['attendance-reports', 'Attendance reports'],
     ['results', 'Results'], ['award-sheet', 'Award sheet'], ['grading', 'Grading'], ['fees', 'Fees'], ['salary', 'Salary'],
     ['expenses', 'Expenses'], ['analytics', 'Analytics'], ['announcements', 'Announcements'],
     ['whatsapp', 'WhatsApp connection'], ['whatsapp-history', 'WhatsApp history'],
     ['settings', 'Settings'], ['audit-log', 'Audit log'], ['restore', 'Restore deleted'],
-    ['backup', 'Backup'], ['permissions', 'Permissions']
+    ['backup', 'Backup'], ['users', 'Users'], ['permissions', 'Permissions']
   ];
   var ROLE_LABELS = { superadmin: 'Super Admin', admin: 'Admin', teacher: 'Teacher', student: 'Student', parent: 'Parent' };
   /* Default matrix. The super admin is not stored: always full access.
@@ -27,17 +27,18 @@
   var PERM_DEFAULTS = {
     admin: 'all-except-permissions',
     teacher: {
-      dashboard: [1, 0, 0, 0], classes: [1, 0, 0, 0], assignments: [1, 0, 0, 0], timetable: [1, 0, 0, 0],
-      students: [1, 0, 0, 0], attendance: [1, 1, 1, 0], fingerprint: [1, 1, 1, 0], 'attendance-reports': [1, 0, 0, 0],
+      dashboard: [1, 0, 0, 0], classes: [1, 0, 0, 0], timetable: [1, 0, 0, 0],
+      students: [1, 0, 0, 0], 'registration-links': [1, 1, 0, 0], attendance: [1, 1, 1, 0], fingerprint: [1, 1, 1, 0], 'attendance-reports': [1, 0, 0, 0],
       results: [1, 1, 1, 0], analytics: [1, 0, 0, 0], announcements: [1, 1, 1, 0]
     },
     student: {
-      dashboard: [1, 0, 0, 0], assignments: [1, 0, 0, 0], timetable: [1, 0, 0, 0],
-      attendance: [1, 0, 0, 0], results: [1, 0, 0, 0], fees: [1, 0, 0, 0], announcements: [1, 0, 0, 0]
+      dashboard: [1, 0, 0, 0], timetable: [1, 0, 0, 0],
+      attendance: [1, 0, 0, 0], results: [1, 0, 0, 0], analytics: [1, 0, 0, 0],
+      fees: [1, 0, 0, 0], announcements: [1, 0, 0, 0]
     },
     parent: {
       dashboard: [1, 0, 0, 0], attendance: [1, 0, 0, 0], results: [1, 0, 0, 0],
-      fees: [1, 0, 0, 0], announcements: [1, 0, 0, 0]
+      analytics: [1, 0, 0, 0], fees: [1, 0, 0, 0], announcements: [1, 0, 0, 0]
     }
   };
   function defaultRolePermissions() {
@@ -46,7 +47,7 @@
       MODULES.forEach(function (m) {
         var d = PERM_DEFAULTS[role];
         var v = d === 'all-except-permissions'
-          ? (m[0] === 'permissions' ? [0, 0, 0, 0] : [1, 1, 1, 1])
+          ? (m[0] === 'permissions' || m[0] === 'users' ? [0, 0, 0, 0] : [1, 1, 1, 1])
           : (d[m[0]] || [0, 0, 0, 0]);
         rows.push({ id: 'rp-' + role + '-' + m[0], role: role, module: m[0],
           view: !!v[0], create: !!v[1], edit: !!v[2], delete: !!v[3] });
@@ -173,6 +174,7 @@
         allCampuses: campuses, allowedCampusIds: allowedCampusIds, selectedCampusId: selectedCampusId,
         campusName: function (id) { return (campusById[id] || {}).name || ''; },
         can: can,
+        inSelectedCampus: function (campusId) { return selectedCampusId === 'all' || campusId === selectedCampusId; },
         classes: byIds(ids), allClasses: classes,
         currentClasses: isAdmin ? classes.filter(function (c) { return isCurrent(c) && inCampus(c); }) : classes.filter(isCurrent),
         subjects: subjects, assignments: mine, classIds: ids,
@@ -245,8 +247,9 @@
   }
 
   function log(action, entity, summary) {
-    var s = ED.auth.session();
-    return S.insert('auditLog', { userId: s ? s.userId : null, userName: s ? s.name : 'System', role: s ? s.role : '', action: action, entity: entity, summary: summary, at: new Date().toISOString() });
+    var s = ED.auth.session(), camp = '';
+    try { camp = localStorage.getItem('edudesk:campus') || ''; } catch (e) {}
+    return S.insert('auditLog', { userId: s ? s.userId : null, userName: s ? s.name : 'System', role: s ? s.role : '', action: action, entity: entity, summary: summary, campusId: camp && camp !== 'all' ? camp : '', at: new Date().toISOString() });
   }
 
   function gradeFor(percent, scale) {

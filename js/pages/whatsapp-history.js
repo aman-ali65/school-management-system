@@ -2,8 +2,8 @@
   var session = await ED.shell.init({ role: 'admin', active: 'whatsapp-history' });
   if (!session) return;
   var S = ED.storage, F = ED.fmt, U = ED.ui, I = ED.icons, h = F.esc, A = ED.audit;
-  var d;
-  async function fetchAll() { d = await ED.data.load(['sendHistory', 'messageTemplates', 'students']); }
+  var d, ctx;
+  async function fetchAll() { d = await ED.data.load(['sendHistory', 'messageTemplates', 'students', 'classes']); ctx = await ED.data.context(session); }
   await fetchAll();
   document.getElementById('content').innerHTML = U.pageHead('WhatsApp history', 'Every message sent or queued to parents, and the message templates.') + '<div id="tabs"></div>';
   var tabsApi;
@@ -12,7 +12,7 @@
 
   function history(p) {
     p.innerHTML = '<div class="callout">' + I.svg('info', 18) + '<span>Demo mode: "Queued" means saved here, not delivered. Real delivery starts when the backend and WhatsApp API are connected.</span></div><div class="filters card card-pad"><div class="field"><label for="h-t">Type</label><select class="select" id="h-t"><option value="">All types</option>' + ED.wa.TYPES.map(function (t) { return '<option value="' + t[0] + '">' + t[1] + '</option>'; }).join('') + '</select></div><div class="field"><label for="h-s">Status</label><select class="select" id="h-s"><option value="">All</option><option value="queued">Queued</option><option value="opened">Opened in WhatsApp</option></select></div><div class="row" style="align-self:flex-end">' + U.btn('Clear history', { id: 'h-clear', variant: 'danger' }) + '</div></div><section class="card" id="h-tbl"></section>';
-    function rows() { var t = p.querySelector('#h-t').value, s = p.querySelector('#h-s').value; return d.sendHistory.filter(function (x) { return (!t || x.type === t) && (!s || x.status === s); }).sort(function (a, b) { return b.at.localeCompare(a.at); }); }
+    function rows() { var t = p.querySelector('#h-t').value, s = p.querySelector('#h-s').value; return d.sendHistory.filter(function (x) { var st = d.map.students[x.studentId]; var cid = st ? (st.campusId || (d.map.classes[st.classId] || {}).campusId || '') : ''; return ctx.inSelectedCampus(cid) && (!t || x.type === t) && (!s || x.status === s); }).sort(function (a, b) { return b.at.localeCompare(a.at); }); }
     var tbl = U.table(p.querySelector('#h-tbl'), {
       rows: rows(), pageSize: 10, search: function (r) { return r.studentName + ' ' + r.message + ' ' + r.number; }, searchPlaceholder: 'Search messages',
       columns: [{ key: 'at', label: 'When', render: function (r) { return F.date(r.at) + '<div class="cell-sub">' + F.time(r.at) + '</div>'; } }, { key: 'studentName', label: 'Student', render: function (r) { return h(r.studentName) + '<div class="cell-sub">' + h(r.number) + '</div>'; } }, { key: 'type', label: 'Type', render: function (r) { return U.badge(TYPE[r.type] || r.type, 'primary'); } }, { key: 'message', label: 'Message', render: function (r) { return '<span title="' + h(r.message) + '">' + h(r.message.length > 60 ? r.message.slice(0, 60) + '...' : r.message) + '</span>'; } }, { key: 'status', label: 'Status', render: function (r) { return U.statusBadge('wa', r.status); } }, { key: 'createdByName', label: 'By' }],

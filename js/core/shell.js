@@ -10,7 +10,6 @@
       { g: null, items: [['dashboard', 'Dashboard', 'dashboard', 'admin/dashboard.html', 0]] },
       { g: 'Academics', items: [
         ['classes', 'Classes and subjects', 'classes', 'admin/classes.html', 0],
-        ['assignments', 'Assignments', 'assignments', 'admin/assignments.html', 0],
         ['timetable', 'Timetable', 'timetable', 'admin/timetable.html', 0]] },
       { g: 'People', items: [
         ['students', 'Students', 'students', 'admin/students.html', 0],
@@ -38,6 +37,7 @@
         ['audit-log', 'Audit log', 'audit', 'admin/audit-log.html', 0],
         ['restore', 'Restore deleted', 'history', 'admin/restore.html', 0],
         ['backup', 'Backup', 'backup', 'admin/backup.html', 0],
+        ['users', 'Users', 'students', 'admin/users.html', 0],
         ['permissions', 'Permissions', 'key', 'admin/permissions.html', 0]] }
     ],
     teacher: [
@@ -57,8 +57,8 @@
       { g: 'My school', items: [
         ['attendance', 'My attendance', 'attendance', 'student/attendance.html', 0],
         ['results', 'My results', 'results', 'student/results.html', 0],
+        ['analytics', 'My analytics', 'analytics', 'student/analytics.html', 0],
         ['fees', 'My fees', 'fees', 'student/fees.html', 0],
-        ['assignments', 'Assignments', 'assignments', 'student/assignments.html', 0],
         ['announcements', 'Announcements', 'announce', 'student/announcements.html', 0]] }
     ],
     parent: [
@@ -66,6 +66,7 @@
       { g: 'My children', items: [
         ['attendance', 'Attendance', 'attendance', 'parent/attendance.html', 0],
         ['results', 'Results and papers', 'results', 'parent/results.html', 0],
+        ['analytics', 'Analytics', 'analytics', 'parent/analytics.html', 0],
         ['fees', 'Fees', 'fees', 'parent/fees.html', 0],
         ['announcements', 'Announcements', 'announce', 'parent/announcements.html', 0]] }
     ]
@@ -135,7 +136,7 @@
         '<div class="sb-user" title="' + F.esc(session.name) + '"><span class="avatar">' + F.esc(F.initials(session.name)) + '</span>' +
         '<div class="sb-user-text"><div class="sb-user-name">' + F.esc(session.name) + '</div><div class="sb-user-role">' + F.esc(ED.data.ROLE_LABELS[session.role] || session.role) + '</div></div></div>' +
         '<button type="button" class="sb-collapse" id="sb-collapse" aria-expanded="true" title="Collapse sidebar (Ctrl+B)">' + I.svg('chevronsLeft', 18) + '<span class="sb-label">Collapse</span></button>' +
-        '<div class="sb-label small muted" style="padding:0 10px 4px">Version 5.3.1</div>' +
+        '<div class="sb-label small muted" style="padding:0 10px 4px">Version 5.4.0</div>' +
       '</div>';
   }
 
@@ -182,6 +183,7 @@
               '<div class="menu-head"><div class="name">' + F.esc(session.name) + '</div><div class="small muted">' + F.esc(session.email || session.cnic || '') + '</div></div>' +
               (session.role === 'teacher' ? '<a class="menu-item" role="menuitem" href="' + base + 'teacher/profile.html">' + I.svg('user', 16) + '<span>My profile</span></a>' : '') +
               '<button type="button" class="menu-item" role="menuitem" data-action="password">' + I.svg('key', 16) + '<span>Change password</span></button>' +
+              '<button type="button" class="menu-item" role="menuitem" data-action="twofactor">' + I.svg('audit', 16) + '<span>Two-factor authentication</span><span class="muted small" id="tf-menu-state" style="margin-left:auto"></span></button>' +
               '<button type="button" class="menu-item" role="menuitem" data-action="logout">' + I.svg('logout', 16) + '<span>Sign out</span></button>' +
             '</div>' +
           '</div>' +
@@ -226,7 +228,13 @@
     });
   }
 
-  function wire() {
+  function paintTwoFactorState(session) {
+    var el = document.getElementById('tf-menu-state');
+    if (!el || !ED.twoFactor) return;
+    ED.twoFactor.isEnabled(session).then(function (on) { el.textContent = on ? 'On' : 'Off'; });
+  }
+
+  function wire(session) {
     document.addEventListener('click', function (e) {
       var trig = e.target.closest('[data-dd-trigger]');
       var dd = trig ? trig.closest('.dropdown') : null;
@@ -252,6 +260,7 @@
         closeDropdowns();
         if (act.dataset.action === 'logout') ED.auth.logout();
         if (act.dataset.action === 'password') openChangePassword();
+        if (act.dataset.action === 'twofactor' && ED.twoFactor) ED.twoFactor.open(session, function () { paintTwoFactorState(session); });
         return;
       }
 
@@ -356,7 +365,8 @@
         try { localStorage.setItem('edudesk:campus', sw.value); } catch (e) {}
         location.reload();
       });
-      wire();
+      wire(session);
+      paintTwoFactorState(session);
       wireSearch(session);
       loadNotifications(session);
       syncAria();

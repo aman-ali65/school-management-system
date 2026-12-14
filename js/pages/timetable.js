@@ -46,7 +46,7 @@
   async function editSlot(day, period) {
     var classId = whoEl.value, cur = slot(day, period);
     var opts = d.assignments.filter(function (a) { return a.classId === classId; });
-    if (!opts.length) return U.toast('Assign teachers to this class first (Assignments page).', 'info');
+    if (!opts.length) return U.toast('Assign teachers to this class first (Classes > Subjects and teachers).', 'info');
     var v = await U.form({
       title: DAYS[day - 1] + ', period ' + period, submitLabel: 'Save lesson', value: cur ? { asg: opts.filter(function (a) { return a.subjectId === cur.subjectId; })[0].id } : {},
       fields: [{ name: 'asg', label: 'Subject and teacher', type: 'select', required: true, placeholder: 'Choose lesson', full: true, options: opts.map(function (a) { return { value: a.id, label: d.map.subjects[a.subjectId].name + ' - ' + d.map.teachers[a.teacherId].name }; }) }],

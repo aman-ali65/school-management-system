@@ -9,7 +9,7 @@
   var params = new URLSearchParams(location.search);
   var d, PERSON_FIELDS = ['name', 'gender', 'dob', 'address', 'parentName', 'fatherCnic', 'bForm', 'parentWhatsapp', 'feePlanId'];
 
-  async function fetchAll() { d = await D.load(['students', 'classes', 'feePlans', 'sessions', 'users']); ctx.settings = await D.settings(); }
+  async function fetchAll() { d = await D.load(['students', 'classes', 'feePlans', 'sessions', 'users', 'campuses', 'registrationLinks']); ctx.settings = await D.settings(); }
   await fetchAll();
   var activeId = function () { return ctx.settings.activeSessionId; };
   var bname = function (id) { return F.batchName(id); };
@@ -19,6 +19,8 @@
 
   var actions = '';
   if (canEdit) actions += U.btn('Add student', { variant: 'primary', icon: 'plus', id: 'add' });
+  if (ctx.can('registration-links', 'create')) actions += U.btn('Generate registration link', { icon: 'assignments', id: 'reg-gen' });
+  if (ctx.can('registration-links', 'view')) actions += U.btn('Registration links', { id: 'reg-manage' });
   if (ctx.isAdmin) actions += U.btn('Import CSV', { icon: 'upload', id: 'import' });
   actions += U.btn('Export CSV', { id: 'export' });
   if (ctx.isAdmin) actions += U.btn('Add selected to a new batch', { id: 'promote' }) + U.btn('Print ID cards', { id: 'idcards' });
@@ -297,6 +299,158 @@
     await S.insert('trash', { kind: 'enrollment', personId: e.personId || e.id, name: e.name, label: bname(e.sessionId) + ' | class ' + cname(e.classId), deletedAt: new Date().toISOString(), deletedBy: session.name, payload: payload, counts: { attendance: payload.attendance.length, marks: payload.marks.length, invoices: payload.invoices.length, papers: payload.papers.length } });
   }
 
+  /* ---------------------------------------------------------------- registration links
+     A shareable public link (register.html?t=token) pinned to one campus,
+     batch and class. Parents fill the student form themselves; the child
+     lands in that class with the next roll number. */
+  function regUrl(token) { return new URL((document.body.dataset.root || '') + 'register.html?t=' + encodeURIComponent(token), location.href).href; }
+  function regNames(rec) {
+    var c = d.map.classes[rec.classId], camp = d.map.campuses[rec.campusId];
+    return { cls: c ? label(c) : '(deleted class)', campus: camp ? camp.name : '', batch: bname(rec.batchId) };
+  }
+  function regShareUrl(rec) {
+    var n = regNames(rec);
+    var text = 'Assalam o Alaikum, please register your child for class ' + n.cls + ' (' + n.campus + ', batch ' + n.batch + ') at ' + ctx.settings.schoolName + ' using this link: ' + regUrl(rec.token);
+    return 'https://wa.me/?text=' + encodeURIComponent(text);
+  }
+  function regExpired(rec) { return !!(rec.expiresAt && new Date(rec.expiresAt).getTime() <= Date.now()); }
+  async function copyText(text, inputEl) {
+    try { await navigator.clipboard.writeText(text); U.toast('Link copied', 'success'); return; } catch (e) {}
+    if (inputEl) { inputEl.focus(); inputEl.select(); }
+    try { if (document.execCommand('copy')) { U.toast('Link copied', 'success'); return; } } catch (e) {}
+    U.toast('Press Ctrl+C to copy the selected link.', 'info');
+  }
+  function regToken() {
+    var rand = '';
+    if (window.crypto && crypto.getRandomValues) {
+      var buf = new Uint8Array(18); crypto.getRandomValues(buf);
+      rand = Array.prototype.map.call(buf, function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
+    } else {
+      for (var i = 0; i < 36; i++) rand += Math.floor(Math.random() * 16).toString(16);
+    }
+    return S.uid().replace(/-/g, '') + rand;
+  }
+
+  async function openGenerateLink() {
+    ctx = await D.context(session); await fetchAll();
+    var teacher = !ctx.isAdmin;
+    var ownClasses = teacher ? d.classes.filter(function (c) { return ctx.classIds.indexOf(c.id) >= 0; }) : [];
+    var campuses = teacher
+      ? d.campuses.filter(function (c) { return ownClasses.some(function (k) { return k.campusId === c.id; }); })
+      : d.campuses.filter(function (c) { return ctx.allowedCampusIds.indexOf(c.id) >= 0; });
+    var batches = teacher ? d.sessions.filter(function (b) { return b.id === activeId(); }) : d.sessions;
+    if (!campuses.length || !batches.length) { U.toast(teacher ? 'You have no assigned class in the current batch, so there is nothing to make a link for.' : 'No campus is available for a registration link.', 'info'); return; }
+    var defCampus = campuses.some(function (c) { return c.id === ctx.selectedCampusId; }) ? ctx.selectedCampusId : campuses[0].id;
+    var defBatch = batches.some(function (b) { return b.id === activeId(); }) ? activeId() : batches[0].id;
+    var body = document.createElement('div'); body.className = 'stack';
+    body.innerHTML = '<p class="small muted" style="margin:0">Parents who open this link can register their child straight into the class you pick. Share it on WhatsApp or copy it anywhere.</p>' +
+      '<div class="form-grid">' +
+      '<div class="field"><label for="rg-campus">Campus</label><select class="select" id="rg-campus">' + U.options(campuses, 'id', function (c) { return c.name; }, defCampus) + '</select></div>' +
+      '<div class="field"><label for="rg-batch">Batch</label><select class="select" id="rg-batch"' + (teacher ? ' disabled' : '') + '>' + U.options(batches, 'id', function (b) { return b.name + (b.id === activeId() ? ' (current)' : ''); }, defBatch) + '</select>' + (teacher ? '<span class="hint">Teachers can make links for the current batch only.</span>' : '') + '</div>' +
+      '<div class="field"><label for="rg-class">Class</label><select class="select" id="rg-class"></select></div>' +
+      '<div class="field"><label for="rg-expiry">Link stays open for</label><select class="select" id="rg-expiry"><option value="7">7 days</option><option value="30" selected>30 days</option><option value="90">90 days</option><option value="">Never expires</option></select></div>' +
+      '</div><div class="form-error" id="rg-err" role="alert" hidden></div>';
+    var campusEl = body.querySelector('#rg-campus'), batchEl = body.querySelector('#rg-batch'), classEl = body.querySelector('#rg-class');
+    function fillClasses() {
+      var list = (teacher ? ownClasses : d.classes).filter(function (c) { return c.campusId === campusEl.value && c.sessionId === batchEl.value; });
+      classEl.innerHTML = list.length ? U.options(list, 'id', function (c) { return label(c); }, list[0].id) : '<option value="">No classes here</option>';
+    }
+    campusEl.addEventListener('change', fillClasses);
+    batchEl.addEventListener('change', fillClasses);
+    fillClasses();
+    var created = null;
+    await U.modal({ title: 'Generate registration link', body: body, size: 'wide', actions: [
+      { label: 'Cancel', variant: 'secondary', value: false },
+      { label: 'Generate link', variant: 'primary', value: true, onClick: async function () {
+        var err = body.querySelector('#rg-err');
+        function fail(m) { err.textContent = m; err.hidden = false; return false; }
+        err.hidden = true;
+        var campusId = campusEl.value, batchId = batchEl.value, cls = d.map.classes[classEl.value];
+        if (!cls) return fail('Choose a class. There is no class in this campus and batch yet.');
+        if (cls.sessionId !== batchId || (cls.campusId && cls.campusId !== campusId)) return fail('That class is not in the campus and batch you picked.');
+        if (teacher && (batchId !== activeId() || ctx.classIds.indexOf(cls.id) < 0)) return fail('You can only make links for your own classes in the current batch.');
+        if (!teacher && ctx.allowedCampusIds.indexOf(campusId) < 0) return fail('That campus is not assigned to you.');
+        var days = body.querySelector('#rg-expiry').value;
+        var expiresAt = days ? new Date(Date.now() + Number(days) * 86400000).toISOString() : '';
+        created = await S.insert('registrationLinks', {
+          id: S.uid(), token: regToken(), campusId: campusId, batchId: batchId, classId: cls.id,
+          active: true, expiresAt: expiresAt, createdBy: session.userId, createdByName: session.name,
+          registrations: 0, createdAt: new Date().toISOString()
+        });
+        var n = regNames(created);
+        A.log('create', 'registration-links', 'Created registration link for class ' + n.cls + ' (' + n.campus + ', batch ' + n.batch + ')' + (expiresAt ? ', expires ' + F.date(expiresAt) : ', never expires'));
+      } }
+    ] });
+    if (!created) return;
+    await fetchAll();
+    showLinkResult(created);
+  }
+
+  function showLinkResult(rec) {
+    var n = regNames(rec), url = regUrl(rec.token);
+    var body = document.createElement('div'); body.className = 'stack';
+    body.innerHTML = '<div class="callout good">' + I.svg('check', 18) + '<span>Registration link for <b>class ' + h(n.cls) + '</b> (' + h(n.campus) + ', batch ' + h(n.batch) + ') is ready' + (rec.expiresAt ? ' and stays open until ' + h(F.date(rec.expiresAt)) : ' and never expires') + '. Parents who register through it join this class with the next roll number.</span></div>' +
+      '<div class="field"><label for="rg-url">Registration link</label><input class="input" id="rg-url" readonly value="' + h(url) + '"></div>' +
+      '<div class="row" style="flex-wrap:wrap"><button type="button" class="btn btn-primary" id="rg-copy">Copy link</button>' +
+      '<a class="btn btn-whatsapp" href="' + h(regShareUrl(rec)) + '" target="_blank" rel="noopener">' + I.svg('whatsapp', 16) + 'Share on WhatsApp</a></div>' +
+      '<div class="callout">' + I.svg('info', 18) + '<span>Demo: this link opens in the browser that holds the school data. When the backend is connected the same link works on any phone. You can switch it off any time from <b>Registration links</b>.</span></div>';
+    var input = body.querySelector('#rg-url');
+    input.addEventListener('focus', function () { input.select(); });
+    body.querySelector('#rg-copy').addEventListener('click', function () { copyText(url, input); });
+    U.modal({ title: 'Registration link ready', body: body, size: 'wide', actions: [{ label: 'Done', variant: 'primary', value: true }] });
+  }
+
+  async function openManageLinks() {
+    ctx = await D.context(session); await fetchAll();
+    var teacher = !ctx.isAdmin;
+    function visibleLinks() {
+      return (d.registrationLinks || []).filter(function (rec) {
+        return teacher ? rec.createdBy === session.userId : ctx.allowedCampusIds.indexOf(rec.campusId) >= 0;
+      }).sort(function (a, b) { return String(b.createdAt || '').localeCompare(String(a.createdAt || '')); });
+    }
+    var body = document.createElement('div'); body.className = 'stack';
+    body.innerHTML = '<p class="small muted" style="margin:0">' + (teacher ? 'Links you created. Switch one off and parents can no longer register through it.' : 'Every registration link in your campuses. Switch one off and parents can no longer register through it.') + '</p><div class="stack" id="rg-list"></div>';
+    var listEl = body.querySelector('#rg-list');
+    function paint() {
+      var links = visibleLinks();
+      if (!links.length) { listEl.innerHTML = U.empty('assignments', 'No registration links yet', ctx.can('registration-links', 'create') ? 'Use Generate registration link to make the first one.' : 'Links will appear here once one is generated.'); return; }
+      listEl.innerHTML = links.map(function (rec) {
+        var n = regNames(rec), expired = regExpired(rec);
+        var canToggle = ctx.can('registration-links', 'edit') || rec.createdBy === session.userId;
+        return '<div class="card card-pad stack" style="padding:12px">' +
+          '<div class="row-between" style="flex-wrap:wrap;gap:8px"><div><b>Class ' + h(n.cls) + '</b> <span class="muted small">' + h(n.campus) + ' | Batch ' + h(n.batch) + '</span> ' +
+          (expired ? U.badge('Expired', 'absent') : rec.active ? U.badge('Open', 'present') : U.badge('Switched off')) + '</div>' +
+          '<label class="switch"><input type="checkbox" data-reg-toggle="' + h(rec.id) + '"' + (rec.active ? ' checked' : '') + (canToggle ? '' : ' disabled') + ' aria-label="Registration link for class ' + h(n.cls) + ' active"><span></span></label></div>' +
+          '<div class="small muted">Created by ' + h(rec.createdByName || '-') + (rec.createdAt ? ' on ' + h(F.date(rec.createdAt)) : '') +
+          ' | ' + (rec.expiresAt ? (expired ? 'Expired ' : 'Expires ') + h(F.date(rec.expiresAt)) : 'Never expires') +
+          ' | ' + (Number(rec.registrations) || 0) + ' registration' + (Number(rec.registrations) === 1 ? '' : 's') + '</div>' +
+          '<div class="small muted" style="overflow-wrap:anywhere">' + h(regUrl(rec.token)) + '</div>' +
+          '<div class="row" style="flex-wrap:wrap"><button type="button" class="btn btn-secondary btn-sm" data-reg-copy="' + h(rec.id) + '">Copy link</button>' +
+          '<a class="btn btn-whatsapp btn-sm" href="' + h(regShareUrl(rec)) + '" target="_blank" rel="noopener">' + I.svg('whatsapp', 16) + 'Share on WhatsApp</a></div></div>';
+      }).join('');
+    }
+    listEl.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-reg-copy]'); if (!b) return;
+      var rec = visibleLinks().filter(function (x) { return x.id === b.dataset.regCopy; })[0];
+      if (rec) copyText(regUrl(rec.token));
+    });
+    listEl.addEventListener('change', async function (e) {
+      var t = e.target.closest('[data-reg-toggle]'); if (!t) return;
+      var rec = visibleLinks().filter(function (x) { return x.id === t.dataset.regToggle; })[0];
+      if (!rec || !(ctx.can('registration-links', 'edit') || rec.createdBy === session.userId)) { paint(); return; }
+      var next = !!t.checked, n = regNames(rec);
+      await S.update('registrationLinks', rec.id, { active: next });
+      A.log('update', 'registration-links', (next ? 'Switched on' : 'Switched off') + ' the registration link for class ' + n.cls + ' (' + n.campus + ', batch ' + n.batch + ')');
+      U.toast(next ? 'Link switched on. Parents can register through it again.' : 'Link switched off. Parents can no longer register through it.', 'success');
+      await fetchAll(); paint();
+    });
+    paint();
+    var actions = [{ label: 'Close', variant: 'secondary', value: 'x' }];
+    if (ctx.can('registration-links', 'create')) actions.push({ label: 'Generate new link', variant: 'primary', value: 'gen' });
+    var v = await U.modal({ title: 'Registration links', body: body, size: 'wide', actions: actions });
+    if (v === 'gen') openGenerateLink();
+  }
+
   /* ---------------------------------------------------------------- export, import, bulk */
   document.getElementById('export').addEventListener('click', function () {
     var list = tbl.visible();
@@ -385,5 +539,9 @@
   }
   var addBtn = document.getElementById('add');
   if (addBtn) addBtn.addEventListener('click', function () { openForm({ mode: 'add' }); });
+  var regGen = document.getElementById('reg-gen');
+  if (regGen) regGen.addEventListener('click', openGenerateLink);
+  var regManage = document.getElementById('reg-manage');
+  if (regManage) regManage.addEventListener('click', openManageLinks);
   if (params.get('add') && canEdit) openForm({ mode: 'add' });
 })();

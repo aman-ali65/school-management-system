@@ -24,7 +24,7 @@
   var children = Object.keys(byPerson).map(function (k) { return byPerson[k]; })
     .sort(function (a, b) { return a.name.localeCompare(b.name); });
 
-  var TITLES = { attendance: 'Attendance', results: 'Results', fees: 'Fees', announcements: 'Announcements', assignments: 'Assignments' };
+  var TITLES = { attendance: 'Attendance', results: 'Results', analytics: 'Analytics', fees: 'Fees', announcements: 'Announcements' };
   if (!children.length) {
     document.getElementById('content').innerHTML = U.pageHead(TITLES[page] || 'Portal', '') +
       '<section class="card">' + U.empty('students',
@@ -60,7 +60,7 @@
     return child.name + ' | Class ' + (cls ? F.className(cls) : '-') + ' | Roll no ' + (child.rollNo || '-') +
       (campus ? ' | ' + campus.name + ' campus' : '') + ' | Batch ' + F.batchName(child.sessionId);
   }
-  var ATT = { P: ['Present', 'present'], A: ['Absent', 'absent'], L: ['Late', 'late'], LV: ['Leave', ''] };
+  var ATT = { P: ['Present', 'present'], A: ['Absent', 'absent'], L: ['Late', 'late'], LV: ['Leave', 'leave'] };
   function attBadge(code) { var m = ATT[code] || [code, '']; return U.badge(m[0], m[1]); }
 
   /* ================= Attendance ================= */
@@ -82,11 +82,92 @@
     var recent = cur.slice(0, 30).map(function (a) {
       return '<tr><td>' + F.date(a.date) + '</td><td>' + h(D.subjectName(d.map.subjects, a.subjectId)) + '</td><td>' + attBadge(a.status) + '</td></tr>';
     }).join('');
+
+    /* ---- month calendar (this batch, selected child only) ---- */
+    var byDay = {};
+    cur.forEach(function (a) { (byDay[a.date] = byDay[a.date] || []).push(a); });
+    var today = F.today(), todayMonth = F.monthKey(today);
+    var latest = cur.length ? cur[0].date : today; /* cur is newest-first */
+    var earliestMonth = cur.length ? F.monthKey(cur[cur.length - 1].date) : todayMonth;
+    var latestMonth = F.monthKey(latest) > todayMonth ? F.monthKey(latest) : todayMonth;
+    var calMonth = F.monthKey(latest), selectedDay = cur.length ? latest : today;
+
+    /* One day can hold several subject records. Present+Late reads as Late
+       (arrived late, then attended); any other mix is shown as Mixed and
+       coloured by the most serious state that day. Tap a day for details. */
+    function dayState(list) {
+      var codes = {};
+      list.forEach(function (a) { codes[a.status] = (codes[a.status] || 0) + 1; });
+      var kinds = Object.keys(codes);
+      if (kinds.length === 1) return { code: kinds[0], label: kinds[0], name: ATT[kinds[0]][0], cls: ATT[kinds[0]][1] };
+      if (kinds.length === 2 && codes.P && codes.L) return { code: 'L', label: 'L', name: 'Late', cls: 'late' };
+      var cls = codes.A ? 'absent' : codes.L ? 'late' : 'leave';
+      return { code: 'MIX', label: 'Mix', name: 'Mixed', cls: cls };
+    }
+    function dayDetail(iso) {
+      var list = (byDay[iso] || []).slice().sort(function (a, b) {
+        return D.subjectName(d.map.subjects, a.subjectId).localeCompare(D.subjectName(d.map.subjects, b.subjectId));
+      });
+      var st = list.length ? dayState(list) : null;
+      var headHtml = '<div class="row-between" style="flex-wrap:wrap"><h3>' + F.date(iso) + '</h3>' +
+        (st ? '<span class="badge badge-' + st.cls + '">' + st.name + '</span>' : '') + '</div>';
+      if (!list.length) return headHtml + '<p class="small muted" style="margin-top:6px">No attendance recorded on this day.</p>';
+      var rows = list.map(function (a) {
+        return '<tr><td>' + h(D.subjectName(d.map.subjects, a.subjectId)) + '</td><td>' + attBadge(a.status) + '</td></tr>';
+      }).join('');
+      return headHtml + '<div class="table-wrap" style="margin-top:8px"><table class="table"><thead><tr><th>Subject</th><th>Status</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+    }
+    function paintCalendar() {
+      var wrap = document.getElementById('att-cal');
+      if (!wrap) return;
+      var cells = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(function (x) {
+        return '<div class="dow">' + x + '</div>';
+      }).join('');
+      var lead = (F.dow(calMonth + '-01') + 6) % 7, i, dd;
+      for (i = 0; i < lead; i++) cells += '<div class="day empty"></div>';
+      for (dd = 1; dd <= F.daysInMonth(calMonth); dd++) {
+        var iso = calMonth + '-' + (dd < 10 ? '0' + dd : dd);
+        var list = byDay[iso] || [], st = list.length ? dayState(list) : null;
+        var title = list.length
+          ? list.map(function (a) { return D.subjectName(d.map.subjects, a.subjectId) + ': ' + (ATT[a.status] || [a.status])[0]; }).join(', ')
+          : 'No attendance recorded';
+        cells += '<button type="button" class="day' + (st ? ' cal-' + st.cls : ' no-rec') +
+          (iso === selectedDay ? ' selected' : '') + (iso === today ? ' today' : '') +
+          '" data-cal-day="' + iso + '" title="' + h(title) + '" aria-label="' + h(F.date(iso) + ', ' + (st ? st.name : 'no record')) + '"' +
+          (iso === selectedDay ? ' aria-pressed="true"' : ' aria-pressed="false"') + '>' +
+          '<span class="dn">' + dd + '</span><span class="st">' + (st ? st.label : '') + '</span></button>';
+      }
+      var legend = [['present', 'Present (P)'], ['absent', 'Absent (A)'], ['late', 'Late (L)'],
+        ['leave', 'Leave (LV)'], ['mixed', 'Mixed subjects (Mix)']].map(function (x) {
+        return '<span><i class="cal-swatch cal-' + x[0] + '"></i>' + x[1] + '</span>';
+      }).join('');
+      wrap.innerHTML =
+        '<div class="row-between cal-nav">' +
+          '<button type="button" class="btn btn-secondary btn-sm" id="cal-prev" aria-label="Previous month"' +
+            (calMonth <= earliestMonth ? ' disabled' : '') + '>&larr; Prev</button>' +
+          '<h3 id="cal-month">' + F.monthLabel(calMonth) + '</h3>' +
+          '<button type="button" class="btn btn-secondary btn-sm" id="cal-next" aria-label="Next month"' +
+            (calMonth >= latestMonth ? ' disabled' : '') + '>Next &rarr;</button>' +
+        '</div>' +
+        '<div class="cal" style="margin-top:12px">' + cells + '</div>' +
+        '<div class="legend cal-legend">' + legend + '</div>' +
+        '<p class="small muted" style="margin-top:8px">Tap a day to see subject-wise attendance. Present and Late count as attended; Leave is left out of the percentage.</p>' +
+        '<div id="att-day-detail" style="margin-top:12px">' + dayDetail(selectedDay) + '</div>';
+      var prev = document.getElementById('cal-prev'), next = document.getElementById('cal-next');
+      if (prev) prev.addEventListener('click', function () { calMonth = F.prevMonth(calMonth); paintCalendar(); });
+      if (next) next.addEventListener('click', function () { calMonth = F.nextMonth(calMonth); paintCalendar(); });
+      wrap.querySelectorAll('[data-cal-day]').forEach(function (btn) {
+        btn.addEventListener('click', function () { selectedDay = btn.dataset.calDay; paintCalendar(); });
+      });
+    }
+
     document.getElementById('content').innerHTML = head(who()) +
       '<section class="grid-stats">' +
       U.stat('Attendance', pct === null ? '-' : F.pct(pct), 'This batch', pct === null ? '' : (pct >= ctx.settings.attendanceThreshold ? 'good' : 'bad')) +
       U.stat('Present', count('P'), 'lessons') + U.stat('Absent', count('A'), 'lessons', count('A') ? 'bad' : 'good') +
       U.stat('Late / Leave', count('L') + ' / ' + count('LV'), 'lessons') + '</section>' +
+      '<section class="card card-pad"><div class="row-between" style="flex-wrap:wrap"><h3>Attendance calendar</h3>' +
+      '<span class="small muted">This batch</span></div><div id="att-cal" style="margin-top:8px"></div></section>' +
       '<section class="card"><div class="card-head"><h3>Subject-wise</h3></div>' +
       (subjRows ? '<div class="table-wrap"><table class="table"><thead><tr><th>Subject</th><th class="num">Lessons</th><th class="num">Attended</th><th class="num">Absent</th><th class="num">Attendance</th></tr></thead><tbody>' + subjRows + '</tbody></table></div>'
         : U.empty('attendance', 'No attendance yet', 'Attendance will appear here once teachers start marking it.')) + '</section>' +
@@ -94,6 +175,7 @@
       (recent ? '<div class="table-wrap"><table class="table"><thead><tr><th>Date</th><th>Subject</th><th>Status</th></tr></thead><tbody>' + recent + '</tbody></table></div>'
         : U.empty('attendance', 'No records', '')) + '</section>';
     wireTabs();
+    paintCalendar();
   }
 
   /* ================= Results ================= */
@@ -146,6 +228,95 @@
         }).join('') : U.empty('inbox', 'No pictures were added', 'The school has not uploaded the paper pages.')) + '</div>';
       U.modal({ title: det.exam.name + ' paper', body: body, size: 'wide', actions: [{ label: 'Close', variant: 'primary', value: true }] });
     });
+  }
+
+  /* ================= Analytics / progress ================= */
+  function renderAnalytics() {
+    var C = ED.charts, pctFmt = function (v) { return Math.round(v) + '%'; };
+    /* published exams only, and only this child's enrollments */
+    var rows = d.marks.filter(function (m) { return enrollIds.indexOf(m.studentId) >= 0; })
+      .map(function (m) { return { m: m, e: d.map.exams[m.examId] }; })
+      .filter(function (r) { return r.e && r.e.status === 'published' && !r.m.absent && r.m.marks !== null; })
+      .sort(function (a, b) { return a.e.date.localeCompare(b.e.date); });
+
+    /* one point per named exam sitting (all its subjects together) */
+    var groups = [], seenG = {};
+    rows.forEach(function (r) {
+      var k = r.e.name + '|' + r.e.date;
+      if (!seenG[k]) { seenG[k] = { name: r.e.name, date: r.e.date, got: 0, total: 0 }; groups.push(seenG[k]); }
+      seenG[k].got += r.m.marks; seenG[k].total += r.e.totalMarks;
+    });
+    groups.forEach(function (g) { g.pct = g.total ? g.got / g.total * 100 : 0; });
+    var gotAll = groups.reduce(function (a, g) { return a + g.got; }, 0);
+    var totalAll = groups.reduce(function (a, g) { return a + g.total; }, 0);
+    var overall = totalAll ? gotAll / totalAll * 100 : null;
+    var shortExam = function (g) {
+      return g.name.replace(/^Monthly Test\s*-\s*/i, '').replace(/^Final Term$/i, 'Final');
+    };
+
+    /* subject-wise performance across published exams */
+    var bySub = {};
+    rows.forEach(function (r) {
+      var name = (d.map.subjects[r.e.subjectId] || {}).name || '-';
+      var x = bySub[name] = bySub[name] || { got: 0, total: 0, exams: 0 };
+      x.got += r.m.marks; x.total += r.e.totalMarks; x.exams++;
+    });
+    var subNames = Object.keys(bySub).sort(function (a, b) {
+      return (bySub[b].got / bySub[b].total) - (bySub[a].got / bySub[a].total);
+    });
+    var bestSub = subNames.length ? subNames[0] : null;
+
+    /* attendance: this batch, same records as the calendar */
+    var att = d.attendance.filter(function (a) { return a.studentId === child.id; });
+    var attPct = D.attPct(att);
+    var attCount = function (code) { return att.filter(function (a) { return a.status === code; }).length; };
+    var byMonth = {};
+    att.forEach(function (a) { (byMonth[F.monthKey(a.date)] = byMonth[F.monthKey(a.date)] || []).push(a); });
+    var months = Object.keys(byMonth).sort().slice(-6);
+    var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    var monthShort = function (ym) { return MON[+ym.slice(5, 7) - 1] + ' ' + ym.slice(2, 4); };
+
+    var trend = groups.length >= 2
+      ? C.line({ labels: groups.map(shortExam), series: [{ name: 'Result', values: groups.map(function (g) { return g.pct; }) }],
+          max: 100, min: 0, fmt: pctFmt, label: 'Published exam percentage over time', empty: 'No published results yet' })
+      : C.bar({ labels: groups.map(shortExam), series: [{ name: 'Result', values: groups.map(function (g) { return g.pct; }) }],
+          max: 100, fmt: pctFmt, label: 'Published exam percentage', empty: 'No published results yet' });
+
+    document.getElementById('content').innerHTML = head(who() + ' | Published results only') +
+      '<section class="grid-stats">' +
+      U.stat('Overall result', overall === null ? '-' : F.pct(overall),
+        groups.length ? groups.length + ' published exam' + (groups.length === 1 ? '' : 's') : 'No published exams yet',
+        overall === null ? '' : (overall >= ctx.settings.passPercent ? 'good' : 'bad')) +
+      U.stat('Grade', overall === null ? '-' : D.gradeFor(overall, d.gradingScale), 'Across published exams') +
+      U.stat('Best subject', bestSub ? h(bestSub) : '-',
+        bestSub ? F.pct(bySub[bestSub].got / bySub[bestSub].total * 100) + ' average' : 'No published results yet') +
+      U.stat('Attendance', attPct === null ? '-' : F.pct(attPct), 'This batch',
+        attPct === null ? '' : (attPct >= ctx.settings.attendanceThreshold ? 'good' : 'bad')) +
+      '</section>' +
+      '<section class="card chart-card chart"><h3>Exam progress</h3>' + trend +
+        (groups.length ? '<p class="small muted" style="margin-top:8px">' + groups.map(function (g) {
+          return h(g.name) + ' (' + F.date(g.date) + '): ' + F.pct(g.pct);
+        }).join(' &middot; ') + '</p>' : '') + '</section>' +
+      '<div class="grid-2">' +
+        '<section class="card chart-card chart"><h3>Subject-wise performance</h3>' +
+          C.bar({ labels: subNames, series: [{ name: 'Average', color: 'var(--c6)',
+            values: subNames.map(function (n) { return bySub[n].got / bySub[n].total * 100; }) }],
+            max: 100, fmt: pctFmt, label: 'Subject-wise performance', empty: 'No published results yet' }) + '</section>' +
+        '<section class="card chart-card chart"><h3>Attendance breakdown</h3>' +
+          C.donut({ items: [
+            { label: 'Present', value: attCount('P'), color: 'var(--c2)' },
+            { label: 'Absent', value: attCount('A'), color: 'var(--c4)' },
+            { label: 'Late', value: attCount('L'), color: 'var(--c3)' },
+            { label: 'Leave', value: attCount('LV'), color: 'var(--c5)' }],
+            center: attPct === null ? '-' : F.pct(attPct), centerSub: 'attendance',
+            label: 'Attendance breakdown', empty: 'No attendance yet this batch' }) + '</section>' +
+      '</div>' +
+      '<section class="card chart-card chart"><h3>Monthly attendance</h3>' +
+        C.bar({ labels: months.map(monthShort), series: [{ name: 'Attendance', color: 'var(--c5)',
+          values: months.map(function (m) { var p = D.attPct(byMonth[m]); return p === null ? 0 : p; }) }],
+          max: 100, fmt: pctFmt, label: 'Monthly attendance', empty: 'No attendance yet this batch' }) +
+        '<p class="small muted" style="margin-top:8px">Present and Late count as attended; Leave is left out of the percentage.</p></section>';
+    wireTabs();
   }
 
   /* ================= Fees ================= */
@@ -206,28 +377,6 @@
     wireTabs();
   }
 
-  /* ================= Assignments (student) =================
-     There is no homework collection yet: "assignments" links teachers to
-     class+subject. Show the student's subjects/teachers plus class notices. */
-  function renderAssignments() {
-    var mine = d.assignments.filter(function (a) { return a.classId === child.classId; });
-    var rows = mine.map(function (a) {
-      return '<tr><td>' + h((d.map.subjects[a.subjectId] || {}).name || '-') + '</td><td>' +
-        h((d.map.teachers[a.teacherId] || {}).name || '-') + '</td></tr>';
-    }).join('');
-    var news = newsFor(child).slice(0, 5).map(function (a) {
-      return '<li class="list-item"><div><div class="list-title">' + h(a.title) + '</div><div class="list-sub">' + h(a.body) + '</div></div></li>';
-    }).join('');
-    document.getElementById('content').innerHTML = head(who()) +
-      '<section class="card"><div class="card-head"><h3>My subjects and teachers</h3></div>' +
-      (rows ? '<div class="table-wrap"><table class="table"><thead><tr><th>Subject</th><th>Teacher</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
-        : U.empty('assignments', 'No subjects assigned yet', '')) + '</section>' +
-      '<section class="card"><div class="card-head"><h3>Class notices</h3></div>' +
-      (news ? '<ul class="list">' + news + '</ul>' : U.empty('announce', 'No notices', 'Homework and class notices from your teachers will appear here.')) + '</section>' +
-      '<p class="small muted">Homework posts will appear here when your teachers add them.</p>';
-    wireTabs();
-  }
-
-  ({ attendance: renderAttendance, results: renderResults, fees: renderFees,
-     announcements: renderAnnouncements, assignments: renderAssignments }[page] || renderAnnouncements)();
+  ({ attendance: renderAttendance, results: renderResults, analytics: renderAnalytics, fees: renderFees,
+     announcements: renderAnnouncements }[page] || renderAnnouncements)();
 })();

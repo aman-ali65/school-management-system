@@ -35,6 +35,7 @@
       '</div><div class="row" style="flex-wrap:wrap;gap:8px">' +
       (ctx.can('results', 'view') ? '<a class="btn btn-secondary btn-sm" href="results.html?child=' + encodeURIComponent(s.personId || s.id) + '">Results and papers</a>' : '') +
       (ctx.can('attendance', 'view') ? '<a class="btn btn-secondary btn-sm" href="attendance.html?child=' + encodeURIComponent(s.personId || s.id) + '">Attendance</a>' : '') +
+      (ctx.can('analytics', 'view') ? '<a class="btn btn-secondary btn-sm" href="analytics.html?child=' + encodeURIComponent(s.personId || s.id) + '">Analytics</a>' : '') +
       (ctx.can('fees', 'view') ? '<a class="btn btn-secondary btn-sm" href="fees.html?child=' + encodeURIComponent(s.personId || s.id) + '">Fees</a>' : '') +
       '</div></section>';
   }).join('');
@@ -54,6 +55,7 @@
     '<section class="card card-pad"><div class="row" style="flex-wrap:wrap;gap:8px">' +
     (ctx.can('attendance', 'view') ? '<a class="btn btn-secondary" href="attendance.html">Attendance</a>' : '') +
     (ctx.can('results', 'view') ? '<a class="btn btn-secondary" href="results.html">Results and papers</a>' : '') +
+    (ctx.can('analytics', 'view') ? '<a class="btn btn-secondary" href="analytics.html">Analytics</a>' : '') +
     (ctx.can('fees', 'view') ? '<a class="btn btn-secondary" href="fees.html">Fees</a>' : '') +
     (ctx.can('announcements', 'view') ? '<a class="btn btn-secondary" href="announcements.html">Announcements</a>' : '') +
     '</div></section>';

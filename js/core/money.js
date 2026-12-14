@@ -10,11 +10,15 @@
   /* month = 'YYYY-MM', or '' for everything */
   function summary(d, month) {
     var inP = function (date) { return !month || F.monthKey(date) === month; };
-    var pays = d.feePayments.filter(function (p) { return inP(p.date); });
-    var sals = d.salaries.filter(function (s) { return s.status === 'paid' && s.paidDate && inP(s.paidDate); });
-    var exps = d.expenses.filter(function (e) { return inP(e.date); });
-    var advs = d.advances.filter(function (a) { return inP(a.date); });
-    var invs = d.feeInvoices.filter(function (i) { return !month || i.month === month; });
+    var selCamp = ''; try { selCamp = localStorage.getItem('edudesk:campus') || ''; } catch (e) {}
+    var inCamp = function (cid) { return !selCamp || selCamp === 'all' || cid === selCamp; };
+    var stuCamp = function (id) { var st = d.map.students[id]; return st ? (st.campusId || (d.map.classes[st.classId] || {}).campusId || '') : ''; };
+    var tchCamp = function (id) { return (d.map.teachers[id] || {}).campusId || ''; };
+    var pays = d.feePayments.filter(function (p) { return inP(p.date) && inCamp(stuCamp(p.studentId)); });
+    var sals = d.salaries.filter(function (s) { return s.status === 'paid' && s.paidDate && inP(s.paidDate) && inCamp(tchCamp(s.teacherId)); });
+    var exps = d.expenses.filter(function (e) { return inP(e.date) && inCamp(e.campusId || ''); });
+    var advs = d.advances.filter(function (a) { return inP(a.date) && inCamp(tchCamp(a.teacherId)); });
+    var invs = d.feeInvoices.filter(function (i) { return (!month || i.month === month) && inCamp(stuCamp(i.studentId)); });
     var catName = function (id) { return (d.map.expenseCategories[id] || { name: 'Other' }).name; };
     var stu = function (id) { return d.map.students[id] || { name: '(deleted)', classId: null }; };
     var s = { month: month, pays: pays, sals: sals, exps: exps, advs: advs, invs: invs };
@@ -23,10 +27,10 @@
     s.out = s.salOut + s.expOut + s.advOut; s.net = s.feesIn - s.out;
     s.billed = sum(invs, function (i) { return i.total; }); s.billedPaid = sum(invs, function (i) { return Math.min(i.paid, i.total); }); s.pending = sum(invs, D.invoiceBalance);
     s.rate = s.billed ? s.billedPaid / s.billed * 100 : null;
-    s.payablePending = sum(d.salaries.filter(function (x) { return x.status !== 'paid' && (!month || x.month === month); }), function (x) { return x.net; });
+    s.payablePending = sum(d.salaries.filter(function (x) { return x.status !== 'paid' && (!month || x.month === month) && inCamp(tchCamp(x.teacherId)); }), function (x) { return x.net; });
     s.byMethod = {}; pays.forEach(function (p) { s.byMethod[p.method || 'Other'] = (s.byMethod[p.method || 'Other'] || 0) + p.amount; });
     s.byCat = {}; exps.forEach(function (e) { var k = catName(e.categoryId); s.byCat[k] = (s.byCat[k] || 0) + e.amount; });
-    s.byClass = d.classes.map(function (c) {
+    s.byClass = d.classes.filter(function (c) { return inCamp(c.campusId || ''); }).map(function (c) {
       var inv = invs.filter(function (i) { return stu(i.studentId).classId === c.id; }), rec = pays.filter(function (p) { return stu(p.studentId).classId === c.id; });
       return { label: F.className(c), billed: sum(inv, function (i) { return i.total; }), received: sum(rec, function (p) { return p.amount; }) };
     }).filter(function (x) { return x.billed || x.received; });

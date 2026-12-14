@@ -3,6 +3,7 @@
   if (!session) return;
   var S = ED.storage, F = ED.fmt, U = ED.ui, h = F.esc;
   var settings = await ED.data.settings();
+  var ctx = await ED.data.context(session);
   var log = (await S.getAll('auditLog')).sort(function (a, b) { return b.at.localeCompare(a.at); });
   function uniq(key) {
     return log.map(function (x) { return x[key]; }).filter(Boolean)
@@ -19,16 +20,19 @@
         users.map(function (e) { return '<option>' + h(e) + '</option>'; }).join('') + '</select></div>' +
       '<div class="field"><label for="l-a">Action</label><select class="select" id="l-a"><option value="">All actions</option>' +
         actions.map(function (e) { return '<option>' + h(e) + '</option>'; }).join('') + '</select></div>' +
+      '<div class="field"><label for="l-c">Campus</label><select class="select" id="l-c"><option value="">All campuses</option>' +
+        ctx.allCampuses.map(function (c) { return '<option value="' + h(c.id) + '"' + (ctx.selectedCampusId === c.id ? ' selected' : '') + '>' + h(c.name) + '</option>'; }).join('') + '</select></div>' +
       '<div class="field"><label for="l-from">From</label><input class="input" type="date" id="l-from"></div>' +
       '<div class="field"><label for="l-to">To</label><input class="input" type="date" id="l-to" value="' + F.today() + '"></div>' +
     '</div><section class="card" style="margin-top:var(--s3)" id="tbl"></section>';
   function rows() {
     var e = document.getElementById('l-e').value, u = document.getElementById('l-u').value,
         a = document.getElementById('l-a').value,
-        from = document.getElementById('l-from').value, to = document.getElementById('l-to').value;
+        from = document.getElementById('l-from').value, to = document.getElementById('l-to').value,
+        camp = document.getElementById('l-c').value;
     return log.filter(function (x) {
       var day = String(x.at || '').slice(0, 10);
-      return (!e || x.entity === e) && (!u || x.userName === u) && (!a || x.action === a) &&
+      return (!e || x.entity === e) && (!u || x.userName === u) && (!a || x.action === a) && (!camp || x.campusId === camp) &&
         (!from || day >= from) && (!to || day <= to);
     });
   }
@@ -43,7 +47,7 @@
     ],
     empty: { icon: 'audit', title: 'Nothing recorded yet', message: 'Changes you make will be listed here. Try widening the filters.' }
   });
-  ['l-e', 'l-u', 'l-a', 'l-from', 'l-to'].forEach(function (id) {
+  ['l-e', 'l-u', 'l-a', 'l-c', 'l-from', 'l-to'].forEach(function (id) {
     document.getElementById(id).addEventListener('change', function () { tbl.setRows(rows()); });
   });
   document.getElementById('csv').addEventListener('click', function () {

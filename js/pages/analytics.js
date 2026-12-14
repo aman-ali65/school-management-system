@@ -5,7 +5,10 @@
   var S = ED.storage, F = ED.fmt, U = ED.ui, I = ED.icons, h = F.esc, D = ED.data, C = ED.charts;
   var ctx = await D.context(session), settings = ctx.settings;
   var today = F.today(), thisMonth = F.monthKey(today);
-  var d = await D.load(['attendance', 'exams', 'marks', 'students', 'subjects', 'gradingScale', 'feePayments', 'feeInvoices', 'expenses', 'expenseCategories', 'teachers', 'teacherAttendance']);
+  var d = await D.load(['attendance', 'exams', 'marks', 'students', 'subjects', 'gradingScale', 'feePayments', 'feeInvoices', 'expenses', 'expenseCategories', 'teachers', 'teacherAttendance', 'classes']);
+  var stuCampus = {}; d.students.forEach(function (s) { stuCampus[s.id] = s.campusId || (d.map.classes[s.classId] || {}).campusId || ''; });
+  var payInCampus = function (x) { return ctx.inSelectedCampus(stuCampus[x.studentId] || ''); };
+  var expInCampus = function (x) { return ctx.inSelectedCampus(x.campusId || ''); };
   var subMap = d.map.subjects, scale = d.gradingScale, pctFmt = function (v) { return Math.round(v) + '%'; }, money = function (v) { return 'Rs ' + (v >= 1000 ? Math.round(v / 100) / 10 + 'k' : Math.round(v)); };
 
   document.getElementById('content').innerHTML = U.pageHead('Analytics', ctx.isAdmin ? 'Attendance, results and money across the whole school.' : 'Attendance and results for your classes.', U.btn('Export summary CSV', { id: 'export' })) +
@@ -57,7 +60,7 @@
     var html = '<div class="grid-stats">' + U.stat('Attendance', attRate === null ? '-' : F.pct(attRate), att.length + ' records', attRate !== null && attRate < settings.attendanceThreshold ? 'bad' : 'good') + U.stat('Average result', avg === null ? '-' : F.pct(avg), exams.length + ' published exams') + U.stat('Pass rate', passRate === null ? '-' : F.pct(passRate), 'Pass mark ' + settings.passPercent + '%', passRate !== null && passRate < 70 ? 'bad' : 'good');
     summary = [['Metric', 'Value'], ['Attendance %', attRate === null ? '' : Math.round(attRate * 10) / 10], ['Average result %', avg === null ? '' : Math.round(avg * 10) / 10], ['Pass rate %', passRate === null ? '' : Math.round(passRate * 10) / 10]];
     if (ctx.isAdmin) {
-      var pays = d.feePayments.filter(function (x) { return inPeriod(x.date); }).reduce(function (a, x) { return a + x.amount; }, 0), exp = d.expenses.filter(function (x) { return inPeriod(x.date); }).reduce(function (a, x) { return a + x.amount; }, 0);
+      var pays = d.feePayments.filter(function (x) { return inPeriod(x.date) && payInCampus(x); }).reduce(function (a, x) { return a + x.amount; }, 0), exp = d.expenses.filter(function (x) { return inPeriod(x.date) && expInCampus(x); }).reduce(function (a, x) { return a + x.amount; }, 0);
       html += U.stat('Fees collected', F.currency(pays), 'In this period', 'good') + U.stat('Expenses', F.currency(exp), 'In this period') + U.stat('Surplus', F.currency(pays - exp), 'Fees minus expenses (salary excluded)', pays - exp >= 0 ? 'good' : 'bad');
       summary.push(['Fees collected', pays], ['Expenses', exp]);
     }
@@ -71,9 +74,9 @@
 
     if (ctx.isAdmin) {
       var months = [], k = thisMonth; for (var i = 0; i < 6; i++) { months.unshift(k); k = F.prevMonth(k); }
-      var inc = months.map(function (m) { return d.feePayments.filter(function (x) { return F.monthKey(x.date) === m; }).reduce(function (a, x) { return a + x.amount; }, 0); }), out = months.map(function (m) { return d.expenses.filter(function (x) { return F.monthKey(x.date) === m; }).reduce(function (a, x) { return a + x.amount; }, 0); });
-      var cat = {}; d.expenses.filter(function (x) { return inPeriod(x.date); }).forEach(function (x) { var n = (d.expenseCategories.filter(function (c) { return c.id === x.categoryId; })[0] || {}).name || '-'; cat[n] = (cat[n] || 0) + x.amount; });
-      var tat = d.teachers.filter(function (t) { return t.status === 'active'; }).map(function (t) { return { l: t.name.split(' ')[0], v: D.attPct(d.teacherAttendance.filter(function (a) { return a.teacherId === t.id && inPeriod(a.date); })) || 0 }; });
+      var inc = months.map(function (m) { return d.feePayments.filter(function (x) { return F.monthKey(x.date) === m && payInCampus(x); }).reduce(function (a, x) { return a + x.amount; }, 0); }), out = months.map(function (m) { return d.expenses.filter(function (x) { return F.monthKey(x.date) === m && expInCampus(x); }).reduce(function (a, x) { return a + x.amount; }, 0); });
+      var cat = {}; d.expenses.filter(function (x) { return inPeriod(x.date) && expInCampus(x); }).forEach(function (x) { var n = (d.expenseCategories.filter(function (c) { return c.id === x.categoryId; })[0] || {}).name || '-'; cat[n] = (cat[n] || 0) + x.amount; });
+      var tat = d.teachers.filter(function (t) { return t.status === 'active' && ctx.inSelectedCampus(t.campusId || ''); }).map(function (t) { return { l: t.name.split(' ')[0], v: D.attPct(d.teacherAttendance.filter(function (a) { return a.teacherId === t.id && inPeriod(a.date); })) || 0 }; });
       html += '<div class="grid-2"><section class="card chart-card chart"><h3>Fees collected vs expenses</h3>' + C.bar({ labels: months.map(F.monthLabel), series: [{ name: 'Fees collected', values: inc, color: 'var(--c2)' }, { name: 'Expenses', values: out, color: 'var(--c4)' }], fmt: money }) + '</section>' +
         '<section class="card chart-card chart"><h3>Expenses by category</h3>' + C.donut({ items: Object.keys(cat).map(function (n) { return { label: n, value: cat[n] }; }), center: money(Object.keys(cat).reduce(function (a, n) { return a + cat[n]; }, 0)), centerSub: 'spent', fmt: money, empty: 'No expenses in this period' }) + '</section></div>' +
         '<section class="card chart-card chart"><h3>Teacher attendance</h3>' + C.bar({ labels: tat.map(function (x) { return x.l; }), series: [{ name: 'Attendance', values: tat.map(function (x) { return x.v; }), color: 'var(--c7)' }], max: 100, fmt: pctFmt }) + '</section>';

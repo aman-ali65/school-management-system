@@ -14,14 +14,17 @@
       (ctx.selectedCampusId === 'all' || cid === ctx.selectedCampusId);
   });
   var collectedToday = todayPayments.reduce(function (a, x) { return a + x.amount; }, 0);
-  var cur = settings.activeSessionId, curClasses = d.classes.filter(function (c) { return c.sessionId === cur; });
-  var students = d.students.filter(function (s) { return s.status === 'active' && s.sessionId === cur; });
-  var att = d.attendance.filter(function (a) { return a.date === today; });
+  var cur = settings.activeSessionId, sel = ctx.selectedCampusId;
+  var inCamp = function (cid) { return sel === 'all' || cid === sel; };
+  var classCampus = {}; d.classes.forEach(function (c) { classCampus[c.id] = c.campusId || ''; });
+  var curClasses = d.classes.filter(function (c) { return c.sessionId === cur && inCamp(c.campusId); });
+  var students = d.students.filter(function (s) { return s.status === 'active' && s.sessionId === cur && inCamp(stuCampus[s.id]); });
+  var att = d.attendance.filter(function (a) { return a.date === today && inCamp(classCampus[a.classId]); });
   var attPct = D.attPct(att);
-  var collected = d.feePayments.filter(function (p) { return F.monthKey(p.date) === month; }).reduce(function (a, p) { return a + p.amount; }, 0);
-  var pending = d.feeInvoices.reduce(function (a, i) { return a + D.invoiceBalance(i); }, 0);
-  var spent = d.expenses.filter(function (e) { return F.monthKey(e.date) === month; }).reduce(function (a, e) { return a + e.amount; }, 0);
-  var awaiting = d.exams.filter(function (e) { return e.status === 'extracted' || e.status === 'verified'; });
+  var collected = d.feePayments.filter(function (p) { return F.monthKey(p.date) === month && inCamp(stuCampus[p.studentId]); }).reduce(function (a, p) { return a + p.amount; }, 0);
+  var pending = d.feeInvoices.filter(function (i) { return inCamp(stuCampus[i.studentId]); }).reduce(function (a, i) { return a + D.invoiceBalance(i); }, 0);
+  var spent = d.expenses.filter(function (e) { return F.monthKey(e.date) === month && inCamp(e.campusId || ''); }).reduce(function (a, e) { return a + e.amount; }, 0);
+  var awaiting = d.exams.filter(function (e) { return (e.status === 'extracted' || e.status === 'verified') && inCamp(e.campusId || classCampus[e.classId]); });
   var cname = {}; d.classes.forEach(function (c) { cname[c.id] = F.className(c); });
   var tname = {}; d.teachers.forEach(function (t) { tname[t.id] = t.name; });
   var sname = function (id) { return D.subjectName(d.map.subjects, id); };
@@ -29,7 +32,7 @@
 
   /* lessons scheduled today by the timetable, and which of them have attendance */
   var marked = {}; att.forEach(function (a) { marked[a.classId + '|' + a.subjectId] = a; });
-  var sched = {}; d.timetable.filter(function (t) { return t.day === dw && !noClass; }).forEach(function (t) { sched[t.classId + '|' + t.subjectId] = t; });
+  var sched = {}; d.timetable.filter(function (t) { return t.day === dw && !noClass && inCamp(classCampus[t.classId]); }).forEach(function (t) { sched[t.classId + '|' + t.subjectId] = t; });
   var schedKeys = Object.keys(sched), doneCount = schedKeys.filter(function (k) { return marked[k]; }).length;
 
   var classRows = curClasses.map(function (c) {
@@ -51,10 +54,10 @@
   var QA = [['Add student', 'students', 'students.html?add=1'], ['Mark attendance', 'attendance', 'attendance.html'], ['Receive fee', 'fees', 'fees.html'], ['New announcement', 'announce', 'announcements.html?new=1'], ['New expense', 'expenses', 'expenses.html?add=1'], ['Open analytics', 'analytics', 'analytics.html']];
 
   document.getElementById('content').innerHTML =
-    U.pageHead(F.greeting() + ', ' + session.name, F.date(today) + ' | ' + settings.schoolName + ' | Batch ' + F.batchName(cur)) +
+    U.pageHead(F.greeting() + ', ' + session.name, F.date(today) + ' | ' + settings.schoolName + ' | ' + (sel === 'all' ? 'All campuses' : ctx.campusName(sel)) + ' | Batch ' + F.batchName(cur)) +
     '<section class="grid-stats">' +
       U.stat('Students', students.length, 'Active students', '', 'students.html') +
-      U.stat('Teachers', d.teachers.filter(function (t) { return t.status === 'active'; }).length, 'Active teachers', '', 'teachers.html') +
+      U.stat('Teachers', d.teachers.filter(function (t) { return t.status === 'active' && inCamp(t.campusId); }).length, 'Active teachers', '', 'teachers.html') +
       U.stat('Attendance today', attPct === null ? '-' : F.pct(attPct), doneCount + ' of ' + schedKeys.length + ' lessons marked', attPct === null ? '' : (attPct >= settings.attendanceThreshold ? 'good' : 'bad'), 'attendance-reports.html') +
       U.stat('Pending verification', awaiting.length, 'Exams needing action', awaiting.length ? 'bad' : 'good', 'results.html') +
       U.stat('Fees collected', F.currency(collected), 'This month', 'good', 'fees.html') +

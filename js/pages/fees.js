@@ -13,6 +13,7 @@
   function campusOfStudent(s) { return s.campusId || (d.map.classes[s.classId] || {}).campusId || ''; }
   function campusName(id) { return (d.map.campuses[id] || {}).name || '-'; }
   function balance(i) { return D.invoiceBalance(i); }
+  function inSelCampus(studentId) { return ctx.inSelectedCampus(campusOfStudent(student(studentId))); }
   function overdue(i) { return i.dueDate < today && balance(i) > 0; }
 
   document.getElementById('content').innerHTML = U.pageHead('Fees', 'Fee structure, monthly invoices, payments, receipts and defaulters.', U.btn('Generate monthly fees', { variant: 'primary', icon: 'plus', id: 'gen' }) + U.btn('Apply late fines', { id: 'fine' })) + '<div id="tabs"></div>';
@@ -21,7 +22,7 @@
 
   /* ---------- helpers: money ops ---------- */
   function invoiceRows(filter) {
-    return d.feeInvoices.filter(filter || function () { return true; }).map(function (i) {
+    return d.feeInvoices.filter(function (i) { return inSelCampus(i.studentId) && (!filter || filter(i)); }).map(function (i) {
       var s = student(i.studentId);
       return { id: i.id, i: i, s: s, name: s.name, cls: s.classId ? cn(s.classId) : '-', month: i.month, total: i.total, paid: i.paid, bal: balance(i), due: i.dueDate, status: D.invoiceStatus(i), late: overdue(i) };
     }).sort(function (a, b) { return b.month.localeCompare(a.month) || a.name.localeCompare(b.name); });
@@ -117,7 +118,7 @@
   function overview(p) {
     p.innerHTML = '<div class="filters card card-pad"><div class="field"><label for="o-m">Month</label><input class="input" type="month" id="o-m" value="' + thisMonth + '"></div></div><div id="o-out"></div>';
     function paint() {
-      var m = p.querySelector('#o-m').value, inv = d.feeInvoices.filter(function (i) { return i.month === m; });
+      var m = p.querySelector('#o-m').value, inv = d.feeInvoices.filter(function (i) { return i.month === m && inSelCampus(i.studentId); });
       var billed = inv.reduce(function (a, i) { return a + i.total; }, 0), paid = inv.reduce(function (a, i) { return a + i.paid; }, 0), n = { paid: 0, partial: 0, unpaid: 0 };
       inv.forEach(function (i) { n[D.invoiceStatus(i)]++; });
       var byClass = d.classes.map(function (c) { var mine = inv.filter(function (i) { return student(i.studentId).classId === c.id; }); return { l: F.className(c), b: mine.reduce(function (a, i) { return a + i.total; }, 0), p: mine.reduce(function (a, i) { return a + i.paid; }, 0) }; });
@@ -186,7 +187,7 @@
   /* ---------- Payments ---------- */
   function payments(p) {
     p.innerHTML = '<div class="filters card card-pad"><div class="field"><label for="p-m">Month</label><input class="input" type="month" id="p-m" value="' + thisMonth + '"></div></div><section class="card" id="p-tbl"></section>';
-    function rows() { var m = p.querySelector('#p-m').value; return d.feePayments.filter(function (x) { return !m || F.monthKey(x.date) === m; }).map(function (x) { var s = student(x.studentId); return Object.assign({}, x, { name: s.name, cls: s.classId ? cn(s.classId) : '-', campus: campusName(campusOfStudent(s)) }); }).sort(function (a, b) { return b.date.localeCompare(a.date); }); }
+    function rows() { var m = p.querySelector('#p-m').value; return d.feePayments.filter(function (x) { return inSelCampus(x.studentId) && (!m || F.monthKey(x.date) === m); }).map(function (x) { var s = student(x.studentId); return Object.assign({}, x, { name: s.name, cls: s.classId ? cn(s.classId) : '-', campus: campusName(campusOfStudent(s)) }); }).sort(function (a, b) { return b.date.localeCompare(a.date); }); }
     var tbl = U.table(p.querySelector('#p-tbl'), {
       rows: rows(), pageSize: 12, search: function (r) { return r.name + ' ' + r.receiptNo + ' ' + r.method; }, searchPlaceholder: 'Search receipt or student',
       toolbar: '<div class="row" style="margin-left:auto"><b style="font-weight:500" id="p-total"></b></div>',

@@ -16,6 +16,32 @@
     var btn = document.getElementById('login-btn');
     var tfField = document.getElementById('twofactor-field');
     var tfCode = document.getElementById('twofactor-code');
+    var tfBack = document.getElementById('twofactor-back');
+    var credFields = ['email-field', 'password-field', 'remember-field', 'demo-box']
+      .map(function (id) { return document.getElementById(id); }).filter(Boolean);
+    var awaitingCode = false;
+    /* Once the password is accepted and 2FA is on, the credential form is
+       replaced by the code form: no way forward without the code. */
+    function showCodeStep() {
+      awaitingCode = true;
+      credFields.forEach(function (el) { el.hidden = true; });
+      tfField.hidden = false;
+      tfBack.hidden = false;
+      btn.textContent = 'Verify code and sign in';
+      tfCode.value = '';
+      tfCode.focus();
+    }
+    function showCredentialStep() {
+      awaitingCode = false;
+      credFields.forEach(function (el) { el.hidden = false; });
+      tfField.hidden = true;
+      tfBack.hidden = true;
+      tfCode.value = '';
+      btn.textContent = 'Sign in';
+      err.hidden = true;
+      pw.focus();
+    }
+    tfBack.addEventListener('click', showCredentialStep);
     var toggle = document.getElementById('toggle-pw');
     var cycle = document.getElementById('theme-cycle');
 
@@ -93,15 +119,15 @@
 
       btn.setAttribute('aria-busy', 'true');
       btn.textContent = 'Signing in...';
-      ED.auth.login(email.value, pw.value, remember.checked, tfField.hidden ? '' : tfCode.value).then(function (r) {
+      ED.auth.login(email.value, pw.value, remember.checked, awaitingCode ? tfCode.value : '').then(function (r) {
         if (!r.ok) {
           btn.removeAttribute('aria-busy');
-          btn.textContent = 'Sign in';
           if (r.needsTwoFactor) {
-            tfField.hidden = false;
-            btn.textContent = 'Verify code and sign in';
+            if (!awaitingCode) showCodeStep();
+            else btn.textContent = 'Verify code and sign in';
             return showError(r.error, tfCode);
           }
+          btn.textContent = 'Sign in';
           return showError(r.error, pw);
         }
         location.href = ED.auth.homeFor(r.session.role);
