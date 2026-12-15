@@ -18,8 +18,11 @@
       control + (hint ? '<span class="hint">' + h(hint) + '</span>' : '') + '</div>';
   }
 
-  /* Same fields, labels and order as the Students page add form. */
-  function fieldsHTML(feePlans) {
+  /* Same fields, labels and order as the Students page add form.
+     opts.hideFeePlan drops the fee plan select (public registration: a
+     parent/child must not pick a plan; the caller forces 'fp-0'). */
+  function fieldsHTML(feePlans, opts) {
+    opts = opts || {};
     var plans = (feePlans && feePlans.length) ? feePlans : [{ id: 'fp-0', name: 'Standard', discountPercent: 0 }];
     var planOpts = plans.map(function (p) {
       return '<option value="' + h(p.id) + '">' +
@@ -43,8 +46,8 @@
         '<input class="input" id="sf-dob" type="date" max="' + h(F().today()) + '">') +
       field('address', 'Address',
         '<input class="input" id="sf-address" autocomplete="off">', '', true) +
-      field('feePlanId', 'Fee plan',
-        '<select class="select" id="sf-feePlanId">' + planOpts + '</select>') +
+      (opts.hideFeePlan ? '' : field('feePlanId', 'Fee plan',
+        '<select class="select" id="sf-feePlanId">' + planOpts + '</select>')) +
       field('picture', 'Student picture (optional)',
         '<input class="input" id="sf-picture" type="file" accept="image/*">' +
         '<div id="sf-picture-preview"></div>') +
@@ -127,7 +130,7 @@
         ? '<div class="callout">' + (ED.icons ? ED.icons.svg('info', 18) : '') +
           '<span>' + h(opts.note) + '</span></div>'
         : '') +
-      fieldsHTML(opts.feePlans) +
+      fieldsHTML(opts.feePlans, { hideFeePlan: !!opts.hideFeePlan }) +
       '<div class="form-error" id="sf-error" role="alert" hidden></div>';
     wirePicture(body);
     var out = null;

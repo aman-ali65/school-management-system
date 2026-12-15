@@ -20,7 +20,7 @@
   cbEl.addEventListener('change', function () { ct.setRows(classRows()); });
   function classRows() {
     return d.classes.filter(function (c) { return ctx.canAccess(c.id) && (!cbEl.value || c.sessionId === cbEl.value); }).map(function (c) {
-      return { id: c.id, c: c, batch: F.batchName(c.sessionId), campus: (d.map.campuses[c.campusId] || {}).name || '-', label: c.name + '-' + c.section, teacher: (d.map.teachers[c.classTeacherId] || {}).name || 'Not assigned',
+      return { id: c.id, c: c, batch: F.batchName(c.sessionId), campus: (d.map.campuses[c.campusId] || {}).name || '-', label: c.name + '-' + c.section, teacher: (d.map.teachers[c.classTeacherId] || {}).name || 'Not assigned', timing: (c.startTime || '08:00') + (c.endTime ? ' - ' + c.endTime : ''),
         students: d.students.filter(function (s) { return s.classId === c.id; }).length,
         subjects: d.assignments.filter(function (a) { return a.classId === c.id; }).map(function (a) { return a.subjectId; }).filter(function (x, i, arr) { return arr.indexOf(x) === i; }).length };
     });
@@ -41,6 +41,7 @@
       { key: 'batch', label: 'Batch' },
       { key: 'campus', label: 'Campus' },
       { key: 'teacher', label: 'Class teacher' },
+      { key: 'timing', label: 'Timing' },
       { key: 'students', label: 'Students', num: true },
       { key: 'subjects', label: 'Subjects', num: true }
     ],

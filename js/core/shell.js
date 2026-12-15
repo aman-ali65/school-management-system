@@ -10,7 +10,8 @@
       { g: null, items: [['dashboard', 'Dashboard', 'dashboard', 'admin/dashboard.html', 0]] },
       { g: 'Academics', items: [
         ['classes', 'Classes and subjects', 'classes', 'admin/classes.html', 0],
-        ['timetable', 'Timetable', 'timetable', 'admin/timetable.html', 0]] },
+        ['timetable', 'Timetable', 'timetable', 'admin/timetable.html', 0],
+        ['timings', 'Class timings', 'timetable', 'admin/timings.html', 0]] },
       { g: 'People', items: [
         ['students', 'Students', 'students', 'admin/students.html', 0],
         ['promotion', 'Promotion', 'history', 'admin/promotion.html', 0],
@@ -45,7 +46,8 @@
       { g: 'My classes', items: [
         ['students', 'Students', 'students', 'teacher/students.html', 0],
         ['attendance', 'Mark attendance', 'attendance', 'teacher/attendance.html', 0],
-        ['fingerprint', 'Fingerprint attendance', 'fingerprint', 'teacher/fingerprint.html', 0]] },
+        ['fingerprint', 'Fingerprint attendance', 'fingerprint', 'teacher/fingerprint.html', 0],
+        ['timings', 'Class timings', 'timetable', 'teacher/timings.html', 0]] },
       { g: 'Results', items: [
         ['results', 'Marks entry', 'results', 'teacher/results.html', 0],
         ['upload-result', 'Upload result photos', 'upload', 'teacher/upload-result.html', 0]] },
@@ -129,14 +131,23 @@
       return '<div class="sb-group">' + title + links + '</div>';
     }).join('');
 
+    /* Role line also names the campus when an admin/teacher belongs to
+       exactly one. ctx.campuses already resolves this: an admin's assigned
+       campusIds, and a teacher's campus from their teacher record. */
+    var roleLine = ED.data.ROLE_LABELS[session.role] || session.role;
+    if ((session.role === 'admin' || session.role === 'teacher') &&
+        ctx && ctx.campuses && ctx.campuses.length === 1 && ctx.campuses[0].name) {
+      roleLine += ' · ' + ctx.campuses[0].name;
+    }
+
     return '' +
       '<div class="sb-head"><span class="sb-logo">' + I.svg('school', 18) + '</span><span class="sb-brand">EduDesk</span></div>' +
       '<nav class="sb-nav" aria-label="Main">' + groups + '</nav>' +
       '<div class="sb-foot">' +
-        '<div class="sb-user" title="' + F.esc(session.name) + '"><span class="avatar">' + F.esc(F.initials(session.name)) + '</span>' +
-        '<div class="sb-user-text"><div class="sb-user-name">' + F.esc(session.name) + '</div><div class="sb-user-role">' + F.esc(ED.data.ROLE_LABELS[session.role] || session.role) + '</div></div></div>' +
+        '<div class="sb-user" title="' + F.esc(session.name + ' — ' + roleLine) + '"><span class="avatar">' + F.esc(F.initials(session.name)) + '</span>' +
+        '<div class="sb-user-text"><div class="sb-user-name">' + F.esc(session.name) + '</div><div class="sb-user-role">' + F.esc(roleLine) + '</div></div></div>' +
         '<button type="button" class="sb-collapse" id="sb-collapse" aria-expanded="true" title="Collapse sidebar (Ctrl+B)">' + I.svg('chevronsLeft', 18) + '<span class="sb-label">Collapse</span></button>' +
-        '<div class="sb-label small muted" style="padding:0 10px 4px">Version 5.4.0</div>' +
+        '<div class="sb-label small muted" style="padding:0 10px 4px">Version 5.5.0</div>' +
       '</div>';
   }
 

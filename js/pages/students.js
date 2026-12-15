@@ -42,15 +42,20 @@
   function rows() {
     var b = bEl ? bEl.value : '', c = cEl.value, s = sEl.value;
     return d.students.filter(function (x) { return ctx.canAccess(x.classId) && (!b || x.sessionId === b) && (!c || x.classId === c) && (!s || x.status === s); })
-      .map(function (x) { return Object.assign({}, x, { cls: cname(x.classId) }); });
+      .map(function (x) {
+        var clsRow = d.map.classes[x.classId];
+        var camp = d.map.campuses[x.campusId || (clsRow && clsRow.campusId)];
+        return Object.assign({}, x, { cls: cname(x.classId), campus: camp ? camp.name : '' });
+      });
   }
   var tbl = U.table(document.getElementById('tbl'), {
     rows: rows(), pageSize: 10, selectable: true,
-    search: function (r) { return [r.name, r.rollNo, r.cls, r.parentName, r.parentWhatsapp, r.fatherCnic, F.digits(r.fatherCnic), r.bForm, F.digits(r.bForm), bname(r.sessionId)].join(' '); }, searchPlaceholder: 'Search name, CNIC, B-form, roll',
+    search: function (r) { return [r.name, r.rollNo, r.cls, r.campus, r.parentName, r.parentWhatsapp, r.fatherCnic, F.digits(r.fatherCnic), r.bForm, F.digits(r.bForm), bname(r.sessionId)].join(' '); }, searchPlaceholder: 'Search name, CNIC, B-form, roll',
     columns: [
       { key: 'name', label: 'Student', render: function (r) { return '<div class="cell-main">' + U.avatar(r.name) + '<div><div>' + h(r.name) + '</div><div class="cell-sub">' + (r.gender === 'female' ? 'Female' : 'Male') + (r.dob ? ' | Born ' + F.date(r.dob) : '') + '</div></div></div>'; } },
       { key: 'rollNo', label: 'Roll no', sort: function (r) { return Number(r.rollNo) || 0; } },
       { key: 'cls', label: 'Class' },
+      { key: 'campus', label: 'Campus', render: function (r) { return r.campus ? U.badge(r.campus, 'leave') : '<span class="muted">-</span>'; } },
       { key: 'sessionId', label: 'Batch', sort: function (r) { return bname(r.sessionId); }, render: batchBadge },
       { key: 'parentName', label: 'Father / parent', render: function (r) { return '<div>' + h(r.parentName || '-') + '</div><div class="cell-sub">CNIC ' + h(r.fatherCnic ? F.cnic(r.fatherCnic) : 'not added') + '</div><div class="cell-sub">' + h(r.parentWhatsapp || 'No number') + '</div>'; } },
       { key: 'status', label: 'Status', render: function (r) { return U.statusBadge('active', r.status); } }

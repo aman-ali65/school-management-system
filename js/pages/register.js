@@ -44,7 +44,7 @@
     '<p class="small muted" style="margin:0">Fill in your child\'s details below. The roll number is given automatically when you submit.' +
     (link.expiresAt ? ' This link stays open until ' + h(F.date(link.expiresAt)) + '.' : '') + '</p></div>' +
     '<form class="card card-pad stack" id="reg-form" novalidate>' +
-    ED.studentForm.fieldsHTML(d.feePlans) +
+    ED.studentForm.fieldsHTML(d.feePlans, { hideFeePlan: true }) +
     '<div class="form-error" id="reg-error" role="alert" hidden></div>' +
     '<button type="submit" class="btn btn-primary" id="reg-submit" style="width:100%;justify-content:center">Register student</button>' +
     '<p class="small muted" style="margin:0;text-align:center">A WhatsApp confirmation will be queued to the parent number you enter.</p></form>';
@@ -72,6 +72,9 @@
       link = fresh;
 
       var values = await ED.studentForm.readValues(form);
+      /* fee plan is never chosen on the public form: always Standard,
+         even if the page was tampered with to add a plan select */
+      values.feePlanId = 'fp-0';
       var students = await S.getAll('students');
       var sameBatch = students.filter(function (s) { return s.sessionId === link.batchId; });
       var error = ED.studentForm.validate(values, sameBatch);
@@ -88,7 +91,7 @@
       var rollNo = String(maxRoll + 1).padStart(2, '0');
 
       var rec = await S.insert('students', Object.assign({}, values, {
-        personId: 'per-' + S.uid(), rollNo: rollNo, status: 'active',
+        personId: 'per-' + S.uid(), rollNo: rollNo, status: 'active', feePlanId: 'fp-0',
         classId: link.classId, sessionId: link.batchId, campusId: link.campusId,
         admissionDate: F.today(), source: 'registration-link', registrationLinkId: link.id,
         picture: values.picture || ''
@@ -99,8 +102,16 @@
       var message = 'Assalam o Alaikum ' + (values.parentName || 'Parent') + ', registration of ' + values.name +
         ' in class ' + classLabel + ' (' + campusName + ') is done. Roll number ' + rollNo + '. - ' + settings.schoolName;
       await ED.wa.send({ studentId: rec.id, studentName: values.name, number: number, type: 'custom', message: message });
-      await ED.audit.log('create', 'student', 'Registered ' + values.name + ' in class ' + classLabel +
+      var auditEntry = await ED.audit.log('create', 'student', 'Registered ' + values.name + ' in class ' + classLabel +
         ' (' + campusName + ', batch ' + batch.name + ', roll ' + rollNo + ') via registration link');
+      /* public form: attribute it to the form (not whoever may be signed
+         in on this browser) and stamp the link's campus on the entry */
+      if (auditEntry && auditEntry.id) {
+        await S.update('auditLog', auditEntry.id, {
+          userId: null, userName: 'Registration form', role: '',
+          campusId: link.campusId || '', campusName: campusName || ''
+        });
+      }
 
       done = true;
       content.innerHTML = header(settings.schoolName, 'Student registration') +

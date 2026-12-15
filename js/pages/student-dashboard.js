@@ -13,11 +13,26 @@
     return;
   }
   var cls = d.map.classes[cur.classId], campus = d.map.campuses[cur.campusId];
-  var att = d.attendance.filter(function (a) { return a.studentId === cur.id; });
+  /* Daily attendance only: collapse any legacy subject-wise rows for the same
+     day to one record, so the percentage counts days, not lessons. */
+  var byDate = {}, att = [];
+  d.attendance.filter(function (a) { return a.studentId === cur.id; }).forEach(function (a) {
+    if (!byDate[a.date]) { byDate[a.date] = { date: a.date, statuses: [] }; att.push(byDate[a.date]); }
+    byDate[a.date].statuses.push(a.status);
+  });
+  att.forEach(function (day) {
+    var n = function (code) { return day.statuses.filter(function (s) { return s === code; }).length; };
+    var attended = n('P') + n('L');
+    day.status = attended && attended >= n('A') ? (n('L') ? 'L' : 'P')
+      : n('A') ? 'A' : n('LV') ? 'LV' : day.statuses[0];
+    delete day.statuses;
+  });
   var attPct = D.attPct(att);
   var pending = d.feeInvoices.filter(function (i) { return i.studentId === cur.id; })
     .reduce(function (a, i) { return a + D.invoiceBalance(i); }, 0);
-  var news = d.announcements.filter(function (a) { return a.audience === 'all' || a.audience === cur.classId; })
+  var news = d.announcements.filter(function (a) {
+    return a.audience === 'all' || a.audience === cur.classId || a.audience === cur.campusId;
+  })
     .sort(function (a, b) { return b.createdAt.localeCompare(a.createdAt); }).slice(0, 4);
   var newsRows = news.map(function (a) {
     return '<li class="list-item"><div><div class="list-title">' + h(a.title) + '</div><div class="list-sub">' + h(a.body) + '</div></div></li>';
@@ -26,7 +41,7 @@
   document.getElementById('content').innerHTML =
     U.pageHead(F.greeting() + ', ' + cur.name.split(' ')[0], F.date(F.today()) + (campus ? ' | ' + campus.name + ' campus' : '')) +
     '<section class="grid-stats">' +
-      U.stat('Class', cls ? h(F.className(cls)) : '-', 'Roll no ' + h(cur.rollNo || '-')) +
+      U.stat('Class', cls ? h(F.className(cls)) : '-', 'Roll no ' + h(cur.rollNo || '-') + (cls && cls.startTime ? ' | ' + cls.startTime + (cls.endTime ? ' - ' + cls.endTime : '') : '')) +
       U.stat('Campus', campus ? h(campus.name) : '-', 'Batch ' + h(F.batchName(cur.sessionId))) +
       U.stat('Attendance', attPct === null ? '-' : F.pct(attPct), 'This batch', attPct === null ? '' : (attPct >= ctx.settings.attendanceThreshold ? 'good' : 'bad')) +
       U.stat('Fees pending', F.currency(pending), pending ? 'Please clear at the office' : 'All clear', pending ? 'bad' : 'good') +

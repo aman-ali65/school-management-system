@@ -16,11 +16,11 @@
     });
   }
   var tbl = U.table(document.getElementById('tbl'), {
-    rows: rows(), pageSize: 10, search: function (r) { return [r.name, r.phone, r.email, r.classes].join(' '); }, searchPlaceholder: 'Search teachers',
+    rows: rows(), pageSize: 10, search: function (r) { return [r.name, r.phone, r.email, r.classes, r.campus].join(' '); }, searchPlaceholder: 'Search teachers',
     columns: [
       { key: 'name', label: 'Teacher', render: function (r) { return '<div class="cell-main">' + U.avatar(r.name) + '<div><div>' + h(r.name) + '</div><div class="cell-sub">' + h(r.email) + '</div></div></div>'; } },
       { key: 'phone', label: 'Phone' },
-      { key: 'campus', label: 'Campus' },
+      { key: 'campus', label: 'Campus', render: function (r) { return r.campus && r.campus !== '-' ? U.badge(r.campus, 'leave') : '<span class="muted">-</span>'; } },
       { key: 'classes', label: 'Classes' },
       { key: 'count', label: 'Classes taught', num: true },
       { key: 'salary', label: 'Base salary', num: true, render: function (r) { return F.currency(r.salary); } },

@@ -70,6 +70,12 @@
     ];
     var classCampus = {}; classes25.concat(classes26).forEach(function (c) { classCampus[c.id] = c.campusId; });
     var classes = classes25.concat(classes26);
+    classes.forEach(function (c) {
+      var junior = c.campusId === 'cmp-jb' || c.campusId === 'cmp-jg';
+      c.startTime = junior ? '08:30' : '08:00';
+      c.endTime = junior ? '13:30' : '14:00';
+      c.lateGraceMinutes = 15;
+    });
     put('classes', classes);
 
     var mkAsg = function (list, prefix, ses) { return list.map(function (a, i) { return { id: prefix + (i + 1), teacherId: a[0], classId: a[1], subjectId: a[2], sessionId: ses }; }); };
@@ -167,32 +173,52 @@
     }
     put('timetable', tt);
 
-    /* ---- attendance: subject-wise. 2026 = last 20 days, 2025 = a few days of history ---- */
-    var att = [], tatt = [], aid = 0, subjOfDay = {}, dayRoll = {};
-    tt.forEach(function (t) { var k = t.classId + '|' + t.day; subjOfDay[k] = subjOfDay[k] || {}; if (!subjOfDay[k][t.subjectId]) subjOfDay[k][t.subjectId] = t.teacherId; });
+    /* ---- attendance: ONCE a day per student (not subject-wise).
+       2026 = last 20 days, 2025 = a few days of history. Some records carry
+       fingerprint check-in/out times that match their status:
+       Present in by 08:15 and out after 3+ hours, Late in after 08:15,
+       Leave either manual or checked out within 3 hours. ---- */
+    var att = [], tatt = [], aid = 0;
     var tById = {}; teachers.forEach(function (t) { tById[t.id] = t; });
+    function localISO(date, mins) {
+      var p = date.split('-');
+      return new Date(+p[0], +p[1] - 1, +p[2], Math.floor(mins / 60), mins % 60, 0).toISOString();
+    }
+    function attRecord(date, c, s) {
+      var r = R(), code = r < 0.86 ? 'P' : r < 0.93 ? 'A' : r < 0.98 ? 'L' : 'LV';
+      var source = 'manual', checkIn = null, checkOut = null, inMin = 0;
+      if (code === 'P' && R() < 0.6) {
+        source = 'fingerprint'; inMin = 465 + Math.floor(R() * 26);        /* 07:45-08:10 */
+        checkIn = localISO(date, inMin); checkOut = localISO(date, 810 + Math.floor(R() * 31)); /* 13:30-14:00 */
+      } else if (code === 'L' && R() < 0.7) {
+        source = 'fingerprint'; inMin = 500 + Math.floor(R() * 41);        /* 08:20-09:00, after 08:00+15 grace */
+        checkIn = localISO(date, inMin); checkOut = localISO(date, 825 + Math.floor(R() * 16)); /* 13:45-14:00 */
+      } else if (code === 'LV' && R() < 0.5) {
+        source = 'fingerprint'; inMin = 470 + Math.floor(R() * 16);        /* 07:50-08:05 */
+        checkIn = localISO(date, inMin); checkOut = localISO(date, inMin + 60 + Math.floor(R() * 91)); /* out within 3h */
+      }
+      var marker = c.classTeacherId && tById[c.classTeacherId] ? c.classTeacherId : 'tch-1';
+      return { id: 'att-' + (++aid), date: date, classId: c.id, subjectId: 'general', studentId: s.id,
+        status: code, source: source, checkIn: checkIn, checkOut: checkOut,
+        markedBy: marker, markedByName: tById[marker].name,
+        markedAt: checkIn || localISO(date, 510) };
+    }
     for (var d = 19; d >= 0; d--) {
-      var date = F.addDays(today, -d), dw = F.dow(date);
-      if (dw === 0) continue;
+      var date = F.addDays(today, -d);
+      if (F.dow(date) === 0) continue;
       classes26.forEach(function (c) {
-        var subs = subjOfDay[c.id + '|' + dw], ids = subs ? Object.keys(subs) : [];
-        if (d === 0) ids = c.id === 'cls-10a' ? [] : ids.slice(0, 1);
-        ids.forEach(function (sid, idx) {
-          students26.filter(function (s) { return s.classId === c.id; }).forEach(function (s) {
-            var rk = s.id + date; if (dayRoll[rk] === undefined) dayRoll[rk] = R();
-            var r = dayRoll[rk], code = r < 0.86 ? 'P' : r < 0.93 ? 'A' : r < 0.98 ? (idx === 0 ? 'L' : 'P') : 'LV';
-            att.push({ id: 'att-' + (++aid), date: date, classId: c.id, subjectId: sid, studentId: s.id, status: code, markedBy: subs[sid], markedByName: tById[subs[sid]].name, markedAt: date + 'T0' + (8 + idx) + ':30:00.000Z' });
-          });
+        if (d === 0 && c.id === 'cls-10a') return; /* today still pending for 10-A */
+        students26.filter(function (s) { return s.classId === c.id; }).forEach(function (s) {
+          att.push(attRecord(date, c, s));
         });
       });
       teachers.forEach(function (t) { var r = R(); tatt.push({ id: 'tat-' + date + '-' + t.id, date: date, teacherId: t.id, status: r < 0.92 ? 'P' : r < 0.96 ? 'A' : 'L' }); });
     }
-    for (var h = 0; h < 8; h++) {                       /* 2025 history, about a year ago */
-      var hd = F.addDays(today, -340 + h); if (F.dow(hd) === 0) continue;
-      asg25.forEach(function (a, ai) {
-        students25.filter(function (s) { return s.classId === a.classId; }).forEach(function (s) {
-          var r = R(), code = r < 0.82 ? 'P' : r < 0.92 ? 'A' : r < 0.97 ? 'L' : 'LV';
-          att.push({ id: 'att-' + (++aid), date: hd, classId: a.classId, subjectId: a.subjectId, studentId: s.id, status: code, markedBy: a.teacherId, markedByName: tById[a.teacherId].name, markedAt: hd + 'T0' + (8 + ai % 2) + ':30:00.000Z' });
+    for (var hd8 = 0; hd8 < 8; hd8++) {                       /* 2025 history, about a year ago */
+      var hd = F.addDays(today, -340 + hd8); if (F.dow(hd) === 0) continue;
+      classes25.forEach(function (c) {
+        students25.filter(function (s) { return s.classId === c.id; }).forEach(function (s) {
+          att.push(attRecord(hd, c, s));
         });
       });
     }
@@ -393,7 +419,7 @@
     S._writeList('users', users);
   }
 
-  /* New modules (e.g. Promotion in 5.4.0) gain their default permission rows
+  /* New modules (e.g. Promotion in 5.5.0) gain their default permission rows
      on existing saved data too; rows the super admin already changed are kept. */
   function ensurePermissionRows() {
     var S = ED.storage, now = new Date().toISOString();
@@ -409,7 +435,7 @@
   }
 
 
-  /* Portal analytics is new in 5.4.0, but the Analytics module already
+  /* Portal analytics is new in 5.5.0, but the Analytics module already
      existed for admin/teacher, so existing saved data already holds
      student/parent rows with view off (the old default) and
      ensurePermissionRows() will not touch them. Turn view on once so
@@ -432,7 +458,7 @@
     try { localStorage.setItem('edudesk:portal-analytics-540', '1'); } catch (e) {}
   }
 
-  /* Existing saved data (pre-5.4.0) has no named monthly tests or demo papers:
+  /* Existing saved data (pre-5.5.0) has no named monthly tests or demo papers:
      add published Monthly Test exams + marks once, without touching anything else. */
   function ensureMonthlyDemo() {
     var S = ED.storage, F = ED.fmt, now = new Date().toISOString();
@@ -507,7 +533,7 @@
   }
 
 
-  /* 5.4.0 demo roles on existing saved data: one admin per campus and the
+  /* 5.5.0 demo roles on existing saved data: one admin per campus and the
      demo parent's four children (one per campus). Idempotent; customised
      assignments are left alone, the old combined junior@ admin is kept. */
   function ensureCampusRoles() {
@@ -585,6 +611,108 @@
   }
 
 
+
+  /* Attendance used to be subject-wise; it is now once a day. Collapse any
+     old subject-wise records to one record per student per day, once
+     (flagged; re-runs only if duplicates somehow reappear, e.g. a restore).
+     Status: check-out within 3h of check-in -> LV; else any Late -> L;
+     else any Present -> P; else any Leave -> LV; else Absent.
+     Earliest check-in, latest check-out/markedAt are kept, and the source
+     is fingerprint if any of the merged records was. */
+  function ensureDailyAttendance() {
+    var S = ED.storage, now = new Date().toISOString();
+    var rows = S._readList('attendance');
+    if (!rows.length) return;
+    var groups = {}, order = [], hasDup = false;
+    rows.forEach(function (r) {
+      var k = r.studentId + '|' + r.date;
+      if (!groups[k]) { groups[k] = []; order.push(k); }
+      groups[k].push(r);
+      if (groups[k].length > 1) hasDup = true;
+    });
+    var flagged = false;
+    try { flagged = !!localStorage.getItem('edudesk:daily-attendance-v1'); } catch (e) {}
+    if (flagged && !hasDup) return;
+    var out = order.map(function (k) {
+      var g = groups[k];
+      if (g.length === 1) {
+        var one = g[0];
+        return one.subjectId === 'general' ? one : Object.assign({}, one, { subjectId: 'general' });
+      }
+      var has = function (code) { return g.some(function (r) { return r.status === code; }); };
+      var ins = g.map(function (r) { return r.checkIn; }).filter(Boolean).sort();
+      var outs = g.map(function (r) { return r.checkOut; }).filter(Boolean).sort();
+      var checkIn = ins[0] || null, checkOut = outs.length ? outs[outs.length - 1] : null;
+      var earlyOut = checkIn && checkOut &&
+        (new Date(checkOut).getTime() - new Date(checkIn).getTime()) <= 3 * 60 * 60 * 1000;
+      var status = earlyOut ? 'LV' : has('L') ? 'L' : has('P') ? 'P' : has('LV') ? 'LV' : 'A';
+      var latest = g.slice().sort(function (a, b) {
+        return String(b.markedAt || '').localeCompare(String(a.markedAt || ''));
+      })[0];
+      var base = g.filter(function (r) { return r.source === 'fingerprint'; })[0] || latest;
+      var created = g.map(function (r) { return r.createdAt; }).filter(Boolean).sort()[0];
+      return Object.assign({}, base, {
+        subjectId: 'general', status: status,
+        source: g.some(function (r) { return r.source === 'fingerprint' || r.checkIn; }) ? 'fingerprint' : (base.source || 'manual'),
+        checkIn: checkIn, checkOut: checkOut,
+        markedBy: latest.markedBy, markedByName: latest.markedByName, markedAt: latest.markedAt,
+        createdAt: created || base.createdAt, updatedAt: now
+      });
+    });
+    S._writeList('attendance', out);
+    try { localStorage.setItem('edudesk:daily-attendance-v1', '1'); } catch (e) {}
+  }
+
+  /* Old saved data: Ayesha Raza (Junior Girls) was seeded before she became
+     the demo parent's fourth child, so her enrollment still carries her own
+     father CNIC and the parent only sees three children. Relink her to the
+     demo parent once; a customised record (different family name) is left
+     alone, and the flag stops this running again after a later edit. */
+
+  function ensureClassTimings() {
+    var S = ED.storage, changed = false;
+    var list = S._readList('classes').map(function (c) {
+      if (c.startTime && c.endTime) return c;
+      changed = true;
+      var junior = c.campusId === 'cmp-jb' || c.campusId === 'cmp-jg';
+      return Object.assign({}, c, {
+        startTime: c.startTime || (junior ? '08:30' : '08:00'),
+        endTime: c.endTime || (junior ? '13:30' : '14:00'),
+        lateGraceMinutes: c.lateGraceMinutes === undefined ? 15 : c.lateGraceMinutes
+      });
+    });
+    if (changed) S._writeList('classes', list);
+  }
+
+  function ensureDemoParent() {
+    var S = ED.storage, now = new Date().toISOString();
+    try { if (localStorage.getItem('edudesk:ayesha-relink-v1')) return; } catch (e) {}
+    var users = S._readList('users'), students = S._readList('students'), campuses = S._readList('campuses');
+    var parent = users.filter(function (u) { return u.role === 'parent' && u.cnic; })[0];
+    if (!parent || !students.length) return; /* no demo parent yet: check again next boot */
+    var digits = function (x) { return String(x || '').replace(/\D/g, ''); };
+    var kids = students.filter(function (x) { return digits(x.fatherCnic) === digits(parent.cnic); });
+    var jg = campuses.filter(function (c) { return c.id === 'cmp-jg' || c.name === 'Junior Girls'; })[0];
+    if (!kids.length || !jg) return; /* demo family not present yet: check again next boot */
+    if (kids.length && jg) {
+      var active = '';
+      try { active = (JSON.parse(localStorage.getItem('edudesk:settings')) || {}).activeSessionId || ''; } catch (e) {}
+      var base = kids.filter(function (x) { return x.sessionId === active; })[0] || kids[0];
+      var changed = false;
+      students = students.map(function (x) {
+        if (x.name !== 'Ayesha Raza' || x.campusId !== jg.id) return x;
+        if (digits(x.fatherCnic) === digits(parent.cnic)) return x; /* already linked */
+        if (x.fatherCnic && !/raza/i.test(x.parentName || '')) return x; /* customised: leave alone */
+        changed = true;
+        return Object.assign({}, x, { fatherCnic: parent.cnic,
+          parentName: base.parentName || parent.name,
+          parentWhatsapp: base.parentWhatsapp || x.parentWhatsapp, updatedAt: now });
+      });
+      if (changed) S._writeList('students', students);
+    }
+    try { localStorage.setItem('edudesk:ayesha-relink-v1', '1'); } catch (e) {}
+  }
+
   /* Exams created before campus-wise results have no campusId: fill it from
      the exam's class. Idempotent; exams that already carry one are kept. */
   function ensureExamCampus() {
@@ -607,18 +735,18 @@
     VERSION: VERSION,
     ensure: function () {
       var v = localStorage.getItem(FLAG);
-      if (v === VERSION) { ensurePermissionRows(); ensurePortalAnalytics(); ensureMonthlyDemo(); ensureDailyPayments(); ensureCampusRoles(); ensureExamCampus(); return Promise.resolve(); }
+      if (v === VERSION) { ensurePermissionRows(); ensurePortalAnalytics(); ensureMonthlyDemo(); ensureDailyPayments(); ensureDailyAttendance(); ensureClassTimings(); ensureDemoParent(); ensureCampusRoles(); ensureExamCampus(); return Promise.resolve(); }
       if (v === '2') { migrate2to3(); migrate3to4(); migrate4to5(); localStorage.setItem(FLAG, VERSION); }
       else if (v === '3') { migrate3to4(); migrate4to5(); localStorage.setItem(FLAG, VERSION); }
       else if (v === '4') { migrate4to5(); localStorage.setItem(FLAG, VERSION); }
       else build();
-      ensurePermissionRows(); ensurePortalAnalytics(); ensureMonthlyDemo(); ensureDailyPayments(); ensureCampusRoles(); ensureExamCampus();
+      ensurePermissionRows(); ensurePortalAnalytics(); ensureMonthlyDemo(); ensureDailyPayments(); ensureDailyAttendance(); ensureClassTimings(); ensureDemoParent(); ensureCampusRoles(); ensureExamCampus();
       return Promise.resolve();
     },
     reset: function () {
       ED.storage.clearAll();
       localStorage.removeItem(FLAG);
-      try { localStorage.removeItem('edudesk:daily-payments-demo'); } catch (e) {}
+      try { localStorage.removeItem('edudesk:daily-payments-demo'); localStorage.removeItem('edudesk:daily-attendance-v1'); localStorage.removeItem('edudesk:ayesha-relink-v1'); } catch (e) {}
       build();
       if (ED.blobs) ED.blobs.clear().catch(function () {});
     },

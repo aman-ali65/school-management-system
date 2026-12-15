@@ -4,7 +4,7 @@
 
   var DEFAULTS = {
     schoolName: 'EduDesk Public School', address: '', phone: '', activeSessionId: 'ses-2026',
-    attendanceThreshold: 75, passPercent: 40, lateFinePerDay: 20, absentDeductionDivisor: 26, lateDeduction: 200,
+    attendanceThreshold: 75, passPercent: 40, schoolStartTime: '08:00', lateGraceMinutes: 15, lateFinePerDay: 20, absentDeductionDivisor: 26, lateDeduction: 200,
     permissions: { teacherCanAddStudents: false, teacherCanPublish: false, teacherCanMessage: true },
     whatsapp: { displayName: '', about: '', signature: '', useSignature: false, countryCode: '+92', delaySeconds: 3 },
     thermalWidth: 80
@@ -13,7 +13,7 @@
   /* Permission-matrix modules. Ids match the sidebar menu ids in shell.js. */
   var MODULES = [
     ['dashboard', 'Dashboard'], ['classes', 'Classes and subjects'],
-    ['timetable', 'Timetable'], ['students', 'Students'], ['promotion', 'Promotion'], ['registration-links', 'Registration links'], ['teachers', 'Teachers'],
+    ['timetable', 'Timetable'], ['timings', 'Class timings'], ['students', 'Students'], ['promotion', 'Promotion'], ['registration-links', 'Registration links'], ['teachers', 'Teachers'],
     ['attendance', 'Mark attendance'], ['fingerprint', 'Fingerprint attendance'], ['attendance-reports', 'Attendance reports'],
     ['results', 'Results'], ['award-sheet', 'Award sheet'], ['grading', 'Grading'], ['fees', 'Fees'], ['salary', 'Salary'],
     ['expenses', 'Expenses'], ['analytics', 'Analytics'], ['announcements', 'Announcements'],
@@ -27,17 +27,17 @@
   var PERM_DEFAULTS = {
     admin: 'all-except-permissions',
     teacher: {
-      dashboard: [1, 0, 0, 0], classes: [1, 0, 0, 0], timetable: [1, 0, 0, 0],
+      dashboard: [1, 0, 0, 0], classes: [1, 0, 0, 0], timetable: [1, 0, 0, 0], timings: [1, 0, 1, 0],
       students: [1, 0, 0, 0], 'registration-links': [1, 1, 0, 0], attendance: [1, 1, 1, 0], fingerprint: [1, 1, 1, 0], 'attendance-reports': [1, 0, 0, 0],
       results: [1, 1, 1, 0], analytics: [1, 0, 0, 0], announcements: [1, 1, 1, 0]
     },
     student: {
-      dashboard: [1, 0, 0, 0], timetable: [1, 0, 0, 0],
+      dashboard: [1, 0, 0, 0], timetable: [1, 0, 0, 0], timings: [1, 0, 0, 0],
       attendance: [1, 0, 0, 0], results: [1, 0, 0, 0], analytics: [1, 0, 0, 0],
       fees: [1, 0, 0, 0], announcements: [1, 0, 0, 0]
     },
     parent: {
-      dashboard: [1, 0, 0, 0], attendance: [1, 0, 0, 0], results: [1, 0, 0, 0],
+      dashboard: [1, 0, 0, 0], timings: [1, 0, 0, 0], attendance: [1, 0, 0, 0], results: [1, 0, 0, 0],
       analytics: [1, 0, 0, 0], fees: [1, 0, 0, 0], announcements: [1, 0, 0, 0]
     }
   };
@@ -249,7 +249,56 @@
   function log(action, entity, summary) {
     var s = ED.auth.session(), camp = '';
     try { camp = localStorage.getItem('edudesk:campus') || ''; } catch (e) {}
-    return S.insert('auditLog', { userId: s ? s.userId : null, userName: s ? s.name : 'System', role: s ? s.role : '', action: action, entity: entity, summary: summary, campusId: camp && camp !== 'all' ? camp : '', at: new Date().toISOString() });
+    /* campus of the action: the campus selected in the topbar, else the
+       only campus assigned to this user (e.g. a one-campus admin) */
+    var campusId = camp && camp !== 'all' ? camp
+      : (s && s.campusIds && s.campusIds.length === 1 ? s.campusIds[0] : '');
+    var campusName = '';
+    if (campusId) {
+      var row = S._readList('campuses').filter(function (c) { return c.id === campusId; })[0];
+      campusName = row ? row.name : '';
+    }
+    return S.insert('auditLog', { userId: s ? s.userId : null, userName: s ? s.name : 'System', role: s ? s.role : '', action: action, entity: entity, summary: summary, campusId: campusId, campusName: campusName, at: new Date().toISOString() });
+  }
+
+  /* Fingerprint status from check-in / check-out times.
+     - check-out within 3 hours of check-in  -> LV (left early), overrides all
+     - late check-in (after school start + grace, local time) -> L,
+       even when the student stayed more than 3 hours
+     - otherwise -> P. No check-out yet: late ? L : P. */
+
+  /* Effective timing for a class: its own start/end/grace when set, else the
+     school-wide default from Settings. */
+  function classTiming(cls, settings) {
+    var st = settings || {};
+    var grace = cls && cls.lateGraceMinutes !== undefined && cls.lateGraceMinutes !== null && cls.lateGraceMinutes !== ''
+      ? Number(cls.lateGraceMinutes) : Number(st.lateGraceMinutes);
+    if (!isFinite(grace) || grace < 0) grace = 15;
+    return {
+      startTime: (cls && cls.startTime) || st.schoolStartTime || '08:00',
+      endTime: (cls && cls.endTime) || '',
+      lateGraceMinutes: grace
+    };
+  }
+  function timingSettings(cls, settings) {
+    var t = classTiming(cls, settings);
+    return { schoolStartTime: t.startTime, lateGraceMinutes: t.lateGraceMinutes };
+  }
+
+  function fingerprintStatus(checkInISO, checkOutISO, settings) {
+    if (!checkInISO) return null;
+    var st = settings || {}, parts = String(st.schoolStartTime || '08:00').split(':');
+    var startMin = (parseInt(parts[0], 10) || 0) * 60 + (parseInt(parts[1], 10) || 0);
+    var grace = Number(st.lateGraceMinutes);
+    if (!isFinite(grace) || grace < 0) grace = 15;
+    var ci = new Date(checkInISO);
+    if (isNaN(ci.getTime())) return null;
+    var late = ci.getHours() * 60 + ci.getMinutes() > startMin + grace;
+    if (checkOutISO) {
+      var co = new Date(checkOutISO);
+      if (!isNaN(co.getTime()) && co.getTime() - ci.getTime() <= 3 * 60 * 60 * 1000) return 'LV';
+    }
+    return late ? 'L' : 'P';
   }
 
   function gradeFor(percent, scale) {
@@ -269,20 +318,18 @@
   var GENERAL_ID = 'general';
   function subjectName(map, id) { return id === GENERAL_ID ? 'General' : (map[id] || {}).name || '(deleted)'; }
 
-  /* Lessons scheduled on a date (from the timetable) that have no attendance yet.
-     Returns [{ classId, subjectId, teacherId }] */
-  function pendingLessons(date, timetable, attendance, holidays) {
-    var dw = F.dow(date);
-    if (dw === 0 || holidays.some(function (h) { return h.date === date; })) return [];
-    var done = {}; attendance.forEach(function (a) { if (a.date === date) done[a.classId + '|' + a.subjectId] = 1; });
-    var seen = {}, out = [];
-    timetable.forEach(function (t) {
-      var k = t.classId + '|' + t.subjectId;
-      if (t.day !== dw || done[k] || seen[k]) return;
-      seen[k] = 1; out.push({ classId: t.classId, subjectId: t.subjectId, teacherId: t.teacherId });
-    });
-    return out;
+  /* Attendance is taken once a day per class (not subject-wise): the classes
+     with no attendance records at all on a date. Sundays and holidays have
+     no attendance, so nothing is pending then.
+     pendingClasses(date, classes, attendance, holidays) -> [{ classId }] */
+  function pendingClasses(date, classes, attendance, holidays) {
+    if (F.dow(date) === 0 || (holidays || []).some(function (h) { return h.date === date; })) return [];
+    var done = {}; (attendance || []).forEach(function (a) { if (a.date === date) done[a.classId] = 1; });
+    return (classes || []).filter(function (c) { return !done[c.id]; })
+      .map(function (c) { return { classId: c.id }; });
   }
+  /* old name kept as an alias so any page still importing it gets daily pending */
+  var pendingLessons = pendingClasses;
 
   function invoiceBalance(inv) { return Math.max(0, inv.total - inv.paid); }
   function invoiceStatus(inv) { return inv.paid >= inv.total ? 'paid' : inv.paid > 0 ? 'partial' : 'unpaid'; }
@@ -294,11 +341,16 @@
   /* bell notifications, relative links so they work from /admin and /teacher */
   function notifications(ctx) {
     var today = F.today();
-    return load(['attendance', 'exams', 'feeInvoices', 'timetable', 'holidays', 'classes', 'subjects']).then(function (d) {
+    return load(['attendance', 'exams', 'feeInvoices', 'holidays', 'classes']).then(function (d) {
       var items = [];
-      pendingLessons(today, d.timetable, d.attendance, d.holidays).forEach(function (l) {
-        if (!ctx.isAdmin && l.teacherId !== ctx.teacherId) return;
-        items.push({ icon: 'attendance', text: 'Attendance not marked: ' + F.className(d.map.classes[l.classId]) + ' ' + subjectName(d.map.subjects, l.subjectId), href: 'attendance.html?class=' + l.classId + '&subject=' + l.subjectId });
+      /* one pending item per class: current batch, inside this user's scope
+         (admin/super: selected campus, teacher: own classes) */
+      var scope = ctx.isAdmin ? ctx.currentClasses
+        : ctx.viewClasses.filter(function (c) { return !c.sessionId || c.sessionId === ctx.activeId; });
+      pendingClasses(today, scope, d.attendance, d.holidays).forEach(function (l) {
+        var cls = d.map.classes[l.classId];
+        var where = ctx.campuses && ctx.campuses.length > 1 && cls && cls.campusId ? ' (' + ctx.campusName(cls.campusId) + ')' : '';
+        items.push({ icon: 'attendance', text: 'Attendance pending for class ' + F.className(cls) + where, href: 'attendance.html?class=' + l.classId });
       });
       d.exams.forEach(function (e) {
         if (!ctx.canAccess(e.classId)) return;
@@ -317,7 +369,7 @@
   ED.data = {
     initBatchMeta: initBatchMeta, resolveBatch: resolveBatch, resolveClass: resolveClass, parseClassLabel: parseClassLabel, lookupPerson: lookupPerson, normBatch: normBatch,
     DEFAULTS: DEFAULTS, MODULES: MODULES, ROLE_LABELS: ROLE_LABELS, defaultRolePermissions: defaultRolePermissions, settings: settings, load: load, context: context, gradeFor: gradeFor, attPct: attPct, isSunday: isSunday,
-    invoiceBalance: invoiceBalance, GENERAL_ID: GENERAL_ID, subjectName: subjectName, pendingLessons: pendingLessons, invoiceStatus: invoiceStatus, phoneOk: phoneOk, classOptions: classOptions, notifications: notifications
+    invoiceBalance: invoiceBalance, GENERAL_ID: GENERAL_ID, subjectName: subjectName, pendingClasses: pendingClasses, pendingLessons: pendingLessons, fingerprintStatus: fingerprintStatus, classTiming: classTiming, timingSettings: timingSettings, invoiceStatus: invoiceStatus, phoneOk: phoneOk, classOptions: classOptions, notifications: notifications
   };
   ED.audit = { log: log };
 })();

@@ -2,9 +2,9 @@
   var session = await ED.shell.init({ role: 'admin', active: 'dashboard' });
   if (!session) return;
   var S = ED.storage, F = ED.fmt, U = ED.ui, I = ED.icons, h = F.esc, D = ED.data;
-  var today = F.today(), month = F.monthKey(today), dw = F.dow(today);
+  var today = F.today(), month = F.monthKey(today);
 
-  var d = await D.load(['students', 'teachers', 'classes', 'subjects', 'attendance', 'timetable', 'holidays', 'feeInvoices', 'feePayments', 'expenses', 'exams', 'auditLog']);
+  var d = await D.load(['students', 'teachers', 'classes', 'attendance', 'holidays', 'feeInvoices', 'feePayments', 'expenses', 'exams', 'auditLog']);
   var settings = await D.settings();
   var ctx = await D.context(session);
   var stuCampus = {}; d.students.forEach(function (x) { stuCampus[x.id] = x.campusId || (d.map.classes[x.classId] || {}).campusId || ''; });
@@ -27,22 +27,31 @@
   var awaiting = d.exams.filter(function (e) { return (e.status === 'extracted' || e.status === 'verified') && inCamp(e.campusId || classCampus[e.classId]); });
   var cname = {}; d.classes.forEach(function (c) { cname[c.id] = F.className(c); });
   var tname = {}; d.teachers.forEach(function (t) { tname[t.id] = t.name; });
-  var sname = function (id) { return D.subjectName(d.map.subjects, id); };
   var noClass = D.isSunday(today) || d.holidays.some(function (x) { return x.date === today; });
 
-  /* lessons scheduled today by the timetable, and which of them have attendance */
-  var marked = {}; att.forEach(function (a) { marked[a.classId + '|' + a.subjectId] = a; });
-  var sched = {}; d.timetable.filter(function (t) { return t.day === dw && !noClass && inCamp(classCampus[t.classId]); }).forEach(function (t) { sched[t.classId + '|' + t.subjectId] = t; });
-  var schedKeys = Object.keys(sched), doneCount = schedKeys.filter(function (k) { return marked[k]; }).length;
+  /* daily attendance: one pending item per class with no records today */
+  var attByClass = {}; att.forEach(function (a) { (attByClass[a.classId] = attByClass[a.classId] || []).push(a); });
+  var pending = noClass ? [] : D.pendingClasses(today, curClasses, att, d.holidays);
+  var doneCount = curClasses.length - pending.length;
 
   var classRows = curClasses.map(function (c) {
-    var keys = schedKeys.filter(function (k) { return k.split('|')[0] === c.id; });
-    Object.keys(marked).forEach(function (k) { if (k.split('|')[0] === c.id && keys.indexOf(k) < 0) keys.push(k); });
-    var chips = keys.map(function (k) { var sid = k.split('|')[1], m = marked[k]; return U.badge(sname(sid) + (m ? ': ' + m.markedByName.split(' ')[0] : ': pending'), m ? 'present' : 'late'); }).join(' ');
-    return '<li class="list-item"><div><div class="list-title">Class ' + h(F.className(c)) + '</div><div class="list-sub">Class teacher: ' + h(tname[c.classTeacherId] || 'Not assigned') + '</div>' +
-      '<div class="subj-chips" style="margin-top:6px">' + (chips || '<span class="small muted">' + (noClass ? 'Holiday' : 'No lessons scheduled') + '</span>') + '</div></div>' +
-      '<a class="btn btn-secondary btn-sm" href="attendance.html?class=' + c.id + '">Open</a></li>';
+    var recs = attByClass[c.id] || [], n = { P: 0, A: 0, L: 0, LV: 0 };
+    recs.forEach(function (a) { n[a.status] = (n[a.status] || 0) + 1; });
+    var chip = noClass ? U.badge('Holiday')
+      : recs.length ? U.badge('Marked' + (recs[0].markedByName ? ': ' + recs[0].markedByName.split(' ')[0] : ''), 'present') + ' ' +
+          U.badge('P ' + n.P, 'present') + ' ' + U.badge('A ' + n.A, 'absent') + ' ' + U.badge('L ' + n.L, 'late') + ' ' + U.badge('LV ' + n.LV, 'leave')
+      : U.badge('Attendance pending', 'late');
+    return '<li class="list-item"><div><div class="list-title">Class ' + h(F.className(c)) + (sel === 'all' && c.campusId ? ' <span class="small muted">' + h(ctx.campusName(c.campusId)) + '</span>' : '') + '</div><div class="list-sub">Class teacher: ' + h(tname[c.classTeacherId] || 'Not assigned') + '</div>' +
+      '<div class="subj-chips" style="margin-top:6px">' + chip + '</div></div>' +
+      '<a class="btn btn-secondary btn-sm" href="attendance.html?class=' + c.id + '">' + (!noClass && !recs.length ? 'Mark' : 'Open') + '</a></li>';
   }).join('');
+
+  /* prominent campus banner: who you are and which campus(es) you cover */
+  var myCampuses = ctx.campuses.map(function (c) { return c.name; });
+  var banner = ctx.isSuper
+    ? 'Super Admin — all campuses' + (sel === 'all' ? '' : ' (viewing ' + ctx.campusName(sel) + ')')
+    : 'You are Admin of ' + (myCampuses.join(', ') || 'your campus') +
+      (myCampuses.length > 1 && sel !== 'all' ? ' (viewing ' + ctx.campusName(sel) + ')' : '');
   var examRows = awaiting.map(function (e) {
     return '<li class="list-item"><div><div class="list-title">' + h(e.name) + ' | ' + h(cname[e.classId]) + '</div><div class="list-sub">' + (e.status === 'extracted' ? 'Waiting for teacher verification' : 'Verified, ready to publish') + '</div></div>' +
       '<a class="btn btn-secondary btn-sm" href="results.html#exam=' + e.id + '">Open</a></li>';
@@ -55,10 +64,11 @@
 
   document.getElementById('content').innerHTML =
     U.pageHead(F.greeting() + ', ' + session.name, F.date(today) + ' | ' + settings.schoolName + ' | ' + (sel === 'all' ? 'All campuses' : ctx.campusName(sel)) + ' | Batch ' + F.batchName(cur)) +
+    '<div class="callout" style="margin-bottom:var(--s3)">' + I.svg('school', 18) + '<span><b>' + h(banner) + '</b></span></div>' +
     '<section class="grid-stats">' +
       U.stat('Students', students.length, 'Active students', '', 'students.html') +
       U.stat('Teachers', d.teachers.filter(function (t) { return t.status === 'active' && inCamp(t.campusId); }).length, 'Active teachers', '', 'teachers.html') +
-      U.stat('Attendance today', attPct === null ? '-' : F.pct(attPct), doneCount + ' of ' + schedKeys.length + ' lessons marked', attPct === null ? '' : (attPct >= settings.attendanceThreshold ? 'good' : 'bad'), 'attendance-reports.html') +
+      U.stat('Attendance today', attPct === null ? '-' : F.pct(attPct), noClass ? 'Holiday today' : doneCount + ' of ' + curClasses.length + ' classes marked', attPct === null ? '' : (attPct >= settings.attendanceThreshold ? 'good' : 'bad'), 'attendance-reports.html') +
       U.stat('Pending verification', awaiting.length, 'Exams needing action', awaiting.length ? 'bad' : 'good', 'results.html') +
       U.stat('Fees collected', F.currency(collected), 'This month', 'good', 'fees.html') +
       U.stat('Collected today', F.currency(collectedToday), todayPayments.length + ' receipt(s) today', 'good', 'fees.html#daily') +
@@ -68,7 +78,7 @@
     '</section>' +
     '<section class="card card-pad" id="money-card"></section>' +
     '<div class="grid-2">' +
-      '<section class="card"><div class="card-head"><h3>Attendance today, by subject</h3></div><div class="card-body">' + (classRows ? '<ul class="list">' + classRows + '</ul>' : U.empty('classes', 'No classes yet', 'Create a class to start.')) + '</div></section>' +
+      '<section class="card"><div class="card-head"><h3>Attendance today</h3></div><div class="card-body">' + (classRows ? '<ul class="list">' + classRows + '</ul>' : U.empty('classes', 'No classes yet', 'Create a class to start.')) + '</div></section>' +
       '<section class="card"><div class="card-head"><h3>Quick actions</h3></div><div class="card-body"><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px">' +
         QA.map(function (q) { return '<a class="btn btn-secondary" href="' + q[2] + '">' + I.svg(q[1], 16) + q[0] + '</a>'; }).join('') + '</div></div></section>' +
     '</div>' +

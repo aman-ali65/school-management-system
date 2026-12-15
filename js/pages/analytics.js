@@ -9,7 +9,7 @@
   var stuCampus = {}; d.students.forEach(function (s) { stuCampus[s.id] = s.campusId || (d.map.classes[s.classId] || {}).campusId || ''; });
   var payInCampus = function (x) { return ctx.inSelectedCampus(stuCampus[x.studentId] || ''); };
   var expInCampus = function (x) { return ctx.inSelectedCampus(x.campusId || ''); };
-  var subMap = d.map.subjects, scale = d.gradingScale, pctFmt = function (v) { return Math.round(v) + '%'; }, money = function (v) { return 'Rs ' + (v >= 1000 ? Math.round(v / 100) / 10 + 'k' : Math.round(v)); };
+  var scale = d.gradingScale, pctFmt = function (v) { return Math.round(v) + '%'; }, money = function (v) { return 'Rs ' + (v >= 1000 ? Math.round(v / 100) / 10 + 'k' : Math.round(v)); };
 
   document.getElementById('content').innerHTML = U.pageHead('Analytics', ctx.isAdmin ? 'Attendance, results and money across the whole school.' : 'Attendance and results for your classes.', U.btn('Export summary CSV', { id: 'export' })) +
     '<div id="tabs"></div>';
@@ -42,9 +42,6 @@
     /* trend by day */
     var days = {}; att.forEach(function (a) { (days[a.date] = days[a.date] || []).push(a); });
     var dayKeys = Object.keys(days).sort().slice(-14);
-    /* attendance by subject */
-    var attSub = {}; att.forEach(function (a) { (attSub[a.subjectId] = attSub[a.subjectId] || []).push(a); });
-    var attSubKeys = Object.keys(attSub);
     /* subject averages */
     var bySub = {}; mk.forEach(function (m) { var e = examById[m.examId], k = (d.subjects.filter(function (s) { return s.id === e.subjectId; })[0] || {}).name || '-'; (bySub[k] = bySub[k] || []).push(m.marks / e.totalMarks * 100); });
     var subNames = Object.keys(bySub);
@@ -67,7 +64,6 @@
     html += '</div>';
     html += '<div class="grid-2"><section class="card chart-card chart"><h3>Attendance by class</h3>' + C.bar({ labels: byClass.map(function (x) { return x.l; }), series: [{ name: 'Attendance', values: byClass.map(function (x) { return x.v; }) }], max: 100, fmt: pctFmt, label: 'Attendance by class' }) + '</section>' +
       '<section class="card chart-card chart"><h3>Daily attendance trend</h3>' + C.line({ labels: dayKeys.map(function (k) { return k.slice(8) + '/' + k.slice(5, 7); }), series: [{ name: 'Attendance', values: dayKeys.map(function (k) { return D.attPct(days[k]) || 0; }) }], max: 100, min: 0, fmt: pctFmt, label: 'Daily attendance', empty: 'Not enough days of data yet' }) + '</section></div>';
-    html += '<section class="card chart-card chart"><h3>Attendance by subject</h3>' + C.bar({ labels: attSubKeys.map(function (k) { return D.subjectName(subMap, k); }), series: [{ name: 'Attendance', values: attSubKeys.map(function (k) { return D.attPct(attSub[k]) || 0; }), color: 'var(--c5)' }], max: 100, fmt: pctFmt, label: 'Attendance by subject', empty: 'No attendance in this period' }) + '</section>';
     html += '<div class="grid-2"><section class="card chart-card chart"><h3>Average result by subject</h3>' + C.bar({ labels: subNames, series: [{ name: 'Average', values: subNames.map(function (k) { return bySub[k].reduce(function (a, b) { return a + b; }, 0) / bySub[k].length; }), color: 'var(--c6)' }], max: 100, fmt: pctFmt, label: 'Subject averages', empty: 'No published results yet' }) + '</section>' +
       '<section class="card chart-card chart"><h3>Grade distribution</h3>' + C.donut({ items: Object.keys(gd).map(function (g) { return { label: 'Grade ' + g, value: gd[g] }; }), center: String(pcts.length), centerSub: 'marks', empty: 'No published results yet' }) + '</section></div>';
     html += '<div class="grid-2">' + tbl(rank.slice(0, 5), 'Top 5 students', true) + tbl(rank.slice(-5).reverse(), 'Needs support (lowest results)', false) + '</div>' + tbl(low, 'Lowest attendance (top 5)', false);

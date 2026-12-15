@@ -76,16 +76,18 @@
     }
     return { main: '—', sub: '' };
   }
-  function campusesText(u, personMap) {
-    if (u.role === 'superadmin') return 'All campuses';
+  /* assigned campus names as a list, for the pills in the table */
+  function campusesOf(u, personMap) {
+    if (u.role === 'superadmin') return ['All campuses'];
     if (u.role === 'admin') {
       var names = (u.campusIds || []).map(campusName).filter(Boolean);
-      return names.length ? names.join(', ') : 'None assigned';
+      return names.length ? names : ['None assigned'];
     }
-    if (u.role === 'teacher') { var t = teacherOf(u); return (t && campusName(t.campusId)) || '—'; }
+    if (u.role === 'teacher') { var t = teacherOf(u); var tn = t && campusName(t.campusId); return tn ? [tn] : ['—']; }
     if (u.role === 'student') {
       var p = u.personId ? personMap[u.personId] : null;
-      return (p && campusName(p.row.campusId)) || '—';
+      var sn = p && campusName(p.row.campusId);
+      return sn ? [sn] : ['—'];
     }
     if (u.role === 'parent') {
       var seen = {}, out = [];
@@ -93,10 +95,11 @@
         var n = campusName(k.row.campusId);
         if (n && !seen[n]) { seen[n] = 1; out.push(n); }
       });
-      return out.length ? out.join(', ') : '—';
+      return out.length ? out : ['—'];
     }
-    return '—';
+    return ['—'];
   }
+  function campusesText(u, personMap) { return campusesOf(u, personMap).join(', '); }
 
   function rows() {
     var personMap = {};
@@ -110,7 +113,7 @@
         login: u.email || (u.cnic ? F.cnic(u.cnic) : '—'),
         loginSub: u.email && u.cnic ? F.cnic(u.cnic) : (!u.email && u.cnic ? 'CNIC login' : ''),
         role: u.role, roleLabel: D.ROLE_LABELS[u.role] || u.role,
-        campuses: campusesText(u, personMap),
+        campuses: campusesText(u, personMap), campusList: campusesOf(u, personMap),
         linked: linked.main, linkedSub: linked.sub,
         status: u.status || 'active', twoFactor: u.twoFactorDemo ? 1 : 0,
         self: u.id === session.userId
@@ -150,7 +153,11 @@
         } },
       { key: 'role', label: 'Role', sort: function (r) { return ROLES.indexOf(r.role); },
         render: function (r) { return U.badge(r.roleLabel, ROLE_BADGE[r.role]); } },
-      { key: 'campuses', label: 'Campuses', render: function (r) { return '<span style="overflow-wrap:anywhere">' + h(r.campuses) + '</span>'; } },
+      { key: 'campuses', label: 'Campuses', render: function (r) {
+          return '<span class="chip-row">' + (r.campusList || [r.campuses]).map(function (name) {
+            return U.badge(name, name === 'All campuses' ? 'primary' : name === 'None assigned' || name === '—' ? 'absent' : 'leave');
+          }).join('') + '</span>';
+        } },
       { key: 'linked', label: 'Linked record', render: function (r) {
           return '<div style="overflow-wrap:anywhere">' + h(r.linked) + '</div>' +
             (r.linkedSub ? '<div class="cell-sub" style="overflow-wrap:anywhere">' + h(r.linkedSub) + '</div>' : '');
