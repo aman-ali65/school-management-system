@@ -2,12 +2,15 @@
   var session = await ED.shell.init({ role: 'admin', active: 'attendance-reports' });
   if (!session) return;
   var S = ED.storage, F = ED.fmt, U = ED.ui, I = ED.icons, h = F.esc, D = ED.data;
-  var settings = await D.settings();
+  var ctx = await D.context(session);
+  var settings = ctx.settings;
   var today = F.today(), month = F.monthKey(today);
   var d = await D.load(['students', 'classes', 'attendance', 'sessions']);
   var batchId = F._batch ? F._batch.active : '';
-  function inBatch(classId) { return !batchId || (d.map.classes[classId] || {}).sessionId === batchId; }
-  function bClasses() { return d.classes.filter(function (c) { return !batchId || c.sessionId === batchId; }); }
+  /* scoped: admin/super = selected campus, teacher = own classes only */
+  function inScope(classId) { return ctx.isAdmin ? ctx.canAccess(classId) : ctx.canView(classId); }
+  function inBatch(classId) { return inScope(classId) && (!batchId || (d.map.classes[classId] || {}).sessionId === batchId); }
+  function bClasses() { return (ctx.isAdmin ? ctx.classes : ctx.viewClasses).filter(function (c) { return !batchId || c.sessionId === batchId; }); }
   var cname = function (id) { return F.className(d.map.classes[id]); };
   var classOpts = function () { return '<option value="">All classes</option>' + U.options(bClasses(), 'id', F.className); };
   var pctText = function (p) { return p === null ? '-' : F.pct(p); };

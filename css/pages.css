@@ -264,3 +264,8 @@ button.day:hover { border-color: var(--primary); }
 .mini-thumbs .t { position: relative; width: 72px; height: 92px; border-radius: 8px; overflow: hidden; border: 1px solid var(--border); }
 .mini-thumbs img { width: 100%; height: 100%; object-fit: cover; }
 .mini-thumbs button { position: absolute; top: 2px; right: 2px; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; background: rgba(0,0,0,.65); color: #fff; display: flex; align-items: center; justify-content: center; }
+
+/* ---------- Permissions matrix: centred action columns ---------- */
+.perm-matrix th:not(:first-child), .perm-matrix td:not(:first-child) { text-align: center; }
+.perm-matrix .check { justify-content: center; }
+.perm-matrix .check input { margin: 0 auto; }

@@ -34,7 +34,7 @@
 
   var bEl = document.getElementById('f-b'), cEl = document.getElementById('f-c'), sEl = document.getElementById('f-s');
   function fillClassFilter() {
-    var b = bEl ? bEl.value : '', list = ctx.classes.filter(function (c) { return !b || c.sessionId === b; }), keep = cEl.value;
+    var b = bEl ? bEl.value : '', list = (ctx.isAdmin ? ctx.classes : ctx.viewClasses).filter(function (c) { return !b || c.sessionId === b; }), keep = cEl.value;
     cEl.innerHTML = '<option value="">All classes</option>' + U.options(list, 'id', F.className, list.some(function (c) { return c.id === keep; }) ? keep : '');
   }
   fillClassFilter();
@@ -121,7 +121,7 @@
   async function refresh() { ctx = await D.context(session); await fetchAll(); if (bEl) { var cur = bEl.value; bEl.innerHTML = '<option value="">All batches</option>' + d.sessions.map(function (b) { return '<option value="' + h(b.id) + '">' + h(b.name) + (b.id === activeId() ? ' (current)' : '') + '</option>'; }).join(''); bEl.value = d.sessions.some(function (b) { return b.id === cur; }) ? cur : ''; } fillClassFilter(); tbl.setRows(rows(), true); }
   if (params.get('batch') && bEl && d.sessions.some(function (b) { return b.id === params.get('batch'); })) {
     bEl.value = params.get('batch'); fillClassFilter();
-    if (params.get('class') && ctx.classes.some(function (c) { return c.id === params.get('class'); })) cEl.value = params.get('class');
+    if (params.get('class') && ctx.canAccess(params.get('class'))) cEl.value = params.get('class');
     repaint();
   }
   if (params.get('q')) { var qi = document.querySelector('[data-q]'); qi.value = params.get('q'); qi.dispatchEvent(new Event('input', { bubbles: true })); if (bEl) { bEl.value = ''; fillClassFilter(); repaint(); } }
@@ -135,7 +135,7 @@
     var vals = row ? personFields(row) : { gender: 'male', feePlanId: 'fp-0' };
     var oneClass = !ctx.isAdmin;                             /* teachers pick from their own classes; admin types dynamic batch and class */
     var batchDefault = mode === 'edit' ? bname(row.sessionId) : bname(activeId());
-    var batchClasses = function (bid) { return d.classes.filter(function (c) { return c.sessionId === bid; }); };
+    var batchClasses = function (bid) { return d.classes.filter(function (c) { return c.sessionId === bid && ctx.canAccess(c.id); }); };
     var body = document.createElement('div'); body.className = 'stack';
     var planOpts = d.feePlans.map(function (p) { return '<option value="' + p.id + '">' + h(p.name + (p.discountPercent ? ' (' + p.discountPercent + '% off)' : '')) + '</option>'; }).join('');
     function field(id, lab, ctl, hint, full) { return '<div class="field' + (full ? ' full' : '') + '"><label for="f_' + id + '">' + lab + '</label>' + ctl + (hint ? '<span class="hint">' + hint + '</span>' : '') + '</div>'; }
@@ -155,7 +155,7 @@
       field('feePlanId', 'Fee plan', '<select class="select" id="f_feePlanId">' + planOpts + '</select>') +
       (ctx.isAdmin ? field('batch', 'Batch <span class="req">*</span>', '<input class="input" id="f_batch" list="dl-batch" autocomplete="off"' + (mode === 'edit' ? ' disabled' : '') + '><datalist id="dl-batch">' + d.sessions.map(function (b) { return '<option value="' + h(b.name) + '">'; }).join('') + '</datalist>', mode === 'edit' ? 'A batch cannot be changed here.' : 'Type a batch. An existing one is matched, a new name creates a new batch.')
         : '') +
-      field('classLabel', 'Class <span class="req">*</span>', oneClass ? '<select class="select" id="f_classLabel">' + U.options(ctx.classes, 'id', F.className, row ? row.classId : '') + '</select>' : '<input class="input" id="f_classLabel" list="dl-class" autocomplete="off" placeholder="e.g. 10-A"><datalist id="dl-class"></datalist>', oneClass ? '' : 'Type a class like 10-A. A new class is created in that batch if needed.') +
+      field('classLabel', 'Class <span class="req">*</span>', oneClass ? '<select class="select" id="f_classLabel">' + U.options(ctx.viewClasses, 'id', F.className, row ? row.classId : '') + '</select>' : '<input class="input" id="f_classLabel" list="dl-class" autocomplete="off" placeholder="e.g. 10-A"><datalist id="dl-class"></datalist>', oneClass ? '' : 'Type a class like 10-A. A new class is created in that batch if needed.') +
       field('rollNo', 'Roll number <span class="req">*</span>', '<input class="input" id="f_rollNo" maxlength="8">') +
       field('status', 'Status', '<select class="select" id="f_status"><option value="active">Active</option><option value="inactive">Inactive</option></select>') +
       '</div><div class="form-error" id="form-error" role="alert" hidden></div>';
@@ -172,7 +172,7 @@
     function refreshClassList() {
       var dl = body.querySelector('#dl-class'); if (!dl) return;
       var b = $('batch') ? d.sessions.filter(function (x) { return D.normBatch(x.name) === D.normBatch($('batch').value); })[0] : null;
-      var list = b ? batchClasses(b.id) : d.classes.filter(function (c) { return c.sessionId === activeId(); });
+      var list = b ? batchClasses(b.id) : ctx.classes.filter(function (c) { return c.sessionId === activeId(); });
       var seen = {}; dl.innerHTML = list.filter(function (c) { var k = label(c); if (seen[k]) return false; seen[k] = 1; return true; }).map(function (c) { return '<option value="' + h(label(c)) + '">'; }).join('');
     }
     if ($('batch')) $('batch').addEventListener('input', refreshClassList); refreshClassList();
@@ -183,7 +183,7 @@
     function latest(p) { return p.rows[0]; }
     function useFound(p) {
       found = p; var r = latest(p); fillPerson(personFields(r)); $('bForm').value = r.bForm ? F.cnic(r.bForm) : $('bForm').value; $('fatherCnic').value = r.fatherCnic ? F.cnic(r.fatherCnic) : $('fatherCnic').value;
-      var hist = p.rows.map(function (x) { return 'batch ' + bname(x.sessionId) + ', class ' + label(d.map.classes[x.classId]); }).join('; ');
+      var hist = p.rows.filter(function (x) { return ctx.canAccess(x.classId); }).map(function (x) { return 'batch ' + bname(x.sessionId) + ', class ' + label(d.map.classes[x.classId]); }).join('; ') || 'another class';
       if ($('batch') && p.rows.some(function (x) { return D.normBatch(bname(x.sessionId)) === D.normBatch($('batch').value); })) { $('batch').value = ''; $('batch').placeholder = 'Type the new batch, e.g. 2027'; }
       body.querySelector('#lk').innerHTML = '<div class="callout good">' + I.svg('check', 18) + '<span><b>' + h(r.name) + '</b> is already in the system (' + h(hist) + '). Details are filled in. Choose the <b>new batch and class</b> below, then press <b>Add to new batch</b>. The old record stays.</span></div>';
       setPrimaryLabel();
@@ -226,7 +226,7 @@
         if (ctx.isAdmin && !batchText) return fail('Batch is required.', 'batch');
         var classRow = null, parsed = null;
         if (oneClass) { classRow = d.map.classes[$('classLabel').value]; if (!classRow) return fail('Choose a class.', 'classLabel'); }
-        else { parsed = D.parseClassLabel($('classLabel').value); if (!parsed) return fail('Write the class like 10-A.', 'classLabel'); if (batchRow) classRow = d.classes.filter(function (c) { return c.sessionId === batchRow.id && label(c).toLowerCase() === (parsed.name + '-' + parsed.section).toLowerCase(); })[0] || null; }
+        else { parsed = D.parseClassLabel($('classLabel').value); if (!parsed) return fail('Write the class like 10-A.', 'classLabel'); if (batchRow) classRow = d.classes.filter(function (c) { return c.sessionId === batchRow.id && ctx.canAccess(c.id) && label(c).toLowerCase() === (parsed.name + '-' + parsed.section).toLowerCase(); })[0] || null; }
         if (classRow && d.students.some(function (s) { return s.classId === classRow.id && String(s.rollNo) === roll && (mode !== 'edit' || s.id !== row.id); })) return fail('Roll number ' + roll + ' is already used in class ' + F.className(classRow) + '.', 'rollNo');
         if (mode !== 'edit' && pid && batchRow && rowsOfPerson(pid).some(function (s) { return s.sessionId === batchRow.id; })) return fail(v.name + ' is already enrolled in batch ' + batchRow.name + '. Choose another batch, or use Edit.', 'batch');
 
@@ -234,7 +234,7 @@
         var batch = batchRow || await D.resolveBatch(batchText);
         if (!batch) return false;
         if (mode !== 'edit' && pid && rowsOfPerson(pid).some(function (z) { return z.sessionId === batch.id; })) return fail(v.name + ' is already enrolled in batch ' + batch.name + '. Choose another batch, or use Edit.', 'batch');
-        var cls = classRow || await D.resolveClass(batch.id, $('classLabel').value);
+        var cls = classRow || await D.resolveClass(batch.id, $('classLabel').value, ctx.selectedCampusId !== 'all' ? ctx.selectedCampusId : undefined);
         if (!cls) return fail('Write the class like 10-A.', 'classLabel');
         out = { v: v, roll: roll, status: status, batch: batch, cls: cls, pid: pid };
       } }]
@@ -488,7 +488,7 @@
         if (!batch) { batch = await S.insert('sessions', { name: bn, startDate: '', endDate: '', isActive: false }); d.sessions.push(batch); F._batch.names[batch.id] = batch.name; }
         var person = bf ? d.students.filter(function (s) { return F.digits(s.bForm) === F.digits(bf); })[0] : null;
         if (person && d.students.some(function (s) { return (s.personId || s.id) === (person.personId || person.id) && s.sessionId === batch.id; })) { errors.push('Row ' + (i + 1) + ': ' + name + ' is already in batch ' + batch.name); continue; }
-        var cls = await D.resolveClass(batch.id, g('class')); if (!d.classes.some(function (c) { return c.id === cls.id; })) d.classes.push(cls);
+        var cls = await D.resolveClass(batch.id, g('class'), ctx.selectedCampusId !== 'all' ? ctx.selectedCampusId : undefined); if (!d.classes.some(function (c) { return c.id === cls.id; })) d.classes.push(cls);
         if (d.students.some(function (s) { return s.classId === cls.id && String(s.rollNo) === roll; })) { errors.push('Row ' + (i + 1) + ': roll ' + roll + ' already exists in ' + F.className(cls)); continue; }
         var rec = await S.insert('students', Object.assign(person ? personFields(person) : {}, { personId: person ? (person.personId || person.id) : 'per-' + S.uid(), name: name, rollNo: roll, classId: cls.id, sessionId: batch.id, campusId: cls.campusId || '', gender: g('gender').toLowerCase() || 'male', parentName: g('parentname'), fatherCnic: F.cnic(cnic), bForm: bf ? F.cnic(bf) : '', parentWhatsapp: phone, status: 'active', feePlanId: 'fp-0', admissionDate: F.today(), addedBy: session.userId }));
         d.students.push(rec); added++;
@@ -513,7 +513,7 @@
       var bt = body.querySelector('#pb').value.trim(), ct = body.querySelector('#pc').value.trim();
       if (!bt) return fail('Write the batch.'); if (!D.parseClassLabel(ct)) return fail('Write the class like 10-A.');
       var batch = await D.resolveBatch(bt); if (!batch) return false;
-      var cls = await D.resolveClass(batch.id, ct), fresh = await S.getAll('students'), n = 0, skipped = [];
+      var cls = await D.resolveClass(batch.id, ct, ctx.selectedCampusId !== 'all' ? ctx.selectedCampusId : undefined), fresh = await S.getAll('students'), n = 0, skipped = [];
       var maxRoll = Math.max.apply(null, [0].concat(fresh.filter(function (s) { return s.classId === cls.id; }).map(function (s) { return Number(s.rollNo) || 0; })));
       for (var i = 0; i < sel.length; i++) {
         var s = sel[i], pid = s.personId || s.id;

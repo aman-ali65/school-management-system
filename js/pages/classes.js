@@ -27,7 +27,7 @@
   }
   function subjectRows() {
     return d.subjects.map(function (s) {
-      return { id: s.id, s: s, name: s.name, code: s.code, used: d.assignments.filter(function (a) { return a.subjectId === s.id; }).map(function (a) { return a.classId; }).filter(function (x, i, arr) { return arr.indexOf(x) === i; }).length };
+      return { id: s.id, s: s, name: s.name, code: s.code, used: d.assignments.filter(function (a) { return a.subjectId === s.id && (ctx.isSuper || ctx.inScope(a.classId)); }).map(function (a) { return a.classId; }).filter(function (x, i, arr) { return arr.indexOf(x) === i; }).length };
     });
   }
 
@@ -46,9 +46,9 @@
       { key: 'subjects', label: 'Subjects', num: true }
     ],
     actions: [
-      { id: 'manage', label: 'Subjects and teachers', icon: 'assignments', onClick: function (r) { manage(r.c); } },
-      { id: 'edit', label: 'Edit class', icon: 'settings', onClick: function (r) { editClass(r.c); } },
-      { id: 'del', label: 'Delete class', icon: 'x', danger: true, onClick: function (r) { delClass(r); } }
+      { id: 'manage', label: 'Subjects and teachers', icon: 'assignments', show: function () { return ctx.can('classes', 'edit'); }, onClick: function (r) { manage(r.c); } },
+      { id: 'edit', label: 'Edit class', icon: 'settings', show: function () { return ctx.can('classes', 'edit'); }, onClick: function (r) { editClass(r.c); } },
+      { id: 'del', label: 'Delete class', icon: 'x', danger: true, show: function () { return ctx.can('classes', 'delete'); }, onClick: function (r) { delClass(r); } }
     ],
     empty: { icon: 'classes', title: 'No classes yet', message: 'Use Add class to create the first one.' }
   });
@@ -60,8 +60,8 @@
       { key: 'used', label: 'Classes', num: true }
     ],
     actions: [
-      { id: 'edit', label: 'Edit subject', icon: 'settings', onClick: function (r) { editSubject(r.s); } },
-      { id: 'del', label: 'Delete subject', icon: 'x', danger: true, onClick: function (r) { delSubject(r); } }
+      { id: 'edit', label: 'Edit subject', icon: 'settings', show: function () { return ctx.can('classes', 'edit'); }, onClick: function (r) { editSubject(r.s); } },
+      { id: 'del', label: 'Delete subject', icon: 'x', danger: true, show: function () { return ctx.can('classes', 'delete'); }, onClick: function (r) { delSubject(r); } }
     ],
     empty: { icon: 'classes', title: 'No subjects yet', message: 'Use Add subject to create one.' }
   });
@@ -75,7 +75,7 @@
     var body = document.createElement('div'); body.className = 'stack';
     function opts(list, sel, ph) { return '<option value="">' + ph + '</option>' + list.map(function (x) { return '<option value="' + h(x.id) + '"' + (x.id === sel ? ' selected' : '') + '>' + h(x.name) + '</option>'; }).join(''); }
     function paint() {
-      var teachers = d.teachers.filter(function (t) { return t.status === 'active'; });
+      var teachers = d.teachers.filter(function (t) { return t.status === 'active' && (ctx.isSuper || t.campusId === c.campusId); });
       body.innerHTML = '<p class="muted">Pick the subjects taught in class ' + h(label) + ' and one teacher for each. A teacher can mark attendance and enter results only for the subjects given to them here.</p>' +
         (rows.length ? '<div class="table-wrap"><table class="table rowcards"><thead><tr><th>Subject</th><th>Teacher</th><th></th></tr></thead><tbody>' + rows.map(function (r, i) {
           var tList = teachers.slice(); if (r.teacherId && !tList.some(function (t) { return t.id === r.teacherId; }) && d.map.teachers[r.teacherId]) tList.push(d.map.teachers[r.teacherId]);
@@ -123,7 +123,7 @@
         { name: 'section', label: 'Section', required: true, placeholder: 'e.g. A', maxlength: 5 },
         { name: 'sessionId', label: 'Batch', type: 'select', required: true, disabled: !!c, full: true, options: d.sessions.map(function (b) { return { value: b.id, label: b.name + (F._batch && b.id === F._batch.active ? ' (current)' : '') }; }), hint: 'A class belongs to one batch. Start a new batch from Settings.' },
         { name: 'campusId', label: 'Campus', type: 'select', required: true, full: true, options: ctx.campuses.map(function (x) { return { value: x.id, label: x.name }; }) },
-        { name: 'classTeacherId', label: 'Class teacher', type: 'select', placeholder: 'Not assigned', full: true, options: d.teachers.filter(function (t) { return t.status === 'active'; }).map(function (t) { return { value: t.id, label: t.name }; }) }
+        { name: 'classTeacherId', label: 'Class teacher', type: 'select', placeholder: 'Not assigned', full: true, options: d.teachers.filter(function (t) { return t.status === 'active' && (ctx.isSuper || ctx.inAllowedCampus(t.campusId || '') || (c && t.id === c.classTeacherId)); }).map(function (t) { return { value: t.id, label: t.name }; }) }
       ],
       validate: function (x) {
         var dup = d.classes.some(function (o) { return (!c || o.id !== c.id) && o.sessionId === (c ? c.sessionId : x.sessionId) && o.campusId === x.campusId && o.name.toLowerCase() === x.name.toLowerCase() && o.section.toLowerCase() === x.section.toLowerCase(); });
@@ -166,6 +166,7 @@
     await S.remove('subjects', r.id); A.log('delete', 'subject', 'Deleted subject ' + r.name);
     U.toast('Subject deleted', 'success'); refresh();
   }
+  if (!ctx.can('classes', 'create')) { document.getElementById('add-class').style.display = 'none'; document.getElementById('add-subject').style.display = 'none'; }
   document.getElementById('add-class').addEventListener('click', function () { editClass(null); });
   document.getElementById('add-subject').addEventListener('click', function () { editSubject(null); });
 })();

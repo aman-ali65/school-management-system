@@ -266,17 +266,20 @@
         for (dd = 1; dd <= F.daysInMonth(calMonth); dd++) {
           var iso = calMonth + '-' + (dd < 10 ? '0' + dd : dd);
           var a = byDay[iso], m = a ? (ATT[a.status] || [a.status, '']) : null;
-          var title = a ? m[0] + (a.checkIn ? ' | Check-in ' + fmtTime(a.checkIn) : '') +
-            (a.checkOut ? ' | Check-out ' + fmtTime(a.checkOut) : '') : 'No attendance recorded';
+          var title = F.date(iso) + ' | ' + (a ? m[0] + (a.checkIn ? ' | Check-in ' + fmtTime(a.checkIn) : '') +
+            (a.checkOut ? ' | Check-out ' + fmtTime(a.checkOut)
+              : a.checkIn ? ' | Check-out pending' : '') : 'No attendance recorded');
           cells += '<button type="button" class="day' + (m ? ' cal-' + m[1] : ' no-rec') +
             (iso === selectedDay ? ' selected' : '') + (iso === today ? ' today' : '') +
             '" data-cal-day="' + iso + '" title="' + h(title) + '" aria-label="' + h(F.date(iso) + ', ' + (m ? m[0] : 'no record')) + '"' +
             (iso === selectedDay ? ' aria-pressed="true"' : ' aria-pressed="false"') + '>' +
             '<span class="dn">' + dd + '</span><span class="st">' + (a ? a.status : '') + '</span></button>';
         }
-        var legend = [['present', 'Present (P)'], ['absent', 'Absent (A)'], ['late', 'Late (L)'],
-          ['leave', 'Leave (LV)']].map(function (x) {
-          return '<span><i class="cal-swatch cal-' + x[0] + '"></i>' + x[1] + '</span>';
+        var legend = [['present', 'Present (P)', 'Present — counts as attended'],
+          ['absent', 'Absent (A)', 'Absent — counts against attendance'],
+          ['late', 'Late (L)', 'Late — counts as attended'],
+          ['leave', 'Leave (LV)', 'Leave — left out of the attendance percentage']].map(function (x) {
+          return '<span title="' + h(x[2]) + '"><i class="cal-swatch cal-' + x[0] + '"></i>' + x[1] + '</span>';
         }).join('');
         wrap.innerHTML =
           '<div class="row-between cal-nav">' +
@@ -354,7 +357,10 @@
           '<td class="num">' + (m.absent ? U.badge('Absent', 'absent') : m.marks === null ? '-' : m.marks + ' / ' + e.totalMarks) + '</td>' +
           '<td class="num">' + (pct === null ? '-' : F.pct(pct)) + '</td>' +
           '<td>' + (pct === null ? '-' : U.badge('Grade ' + D.gradeFor(pct, d.gradingScale), pct >= ctx.settings.passPercent ? 'present' : 'absent')) + '</td>' +
-          '<td>' + (scan ? '<button type="button" class="btn btn-secondary btn-sm" data-paper="' + h(scan.id) + '">View paper</button>' : '<span class="small muted">No paper uploaded</span>') + '</td></tr>';
+          '<td><span class="row" style="flex-wrap:wrap;gap:6px">' +
+          (scan ? '<button type="button" class="btn btn-secondary btn-sm" data-paper="' + h(scan.id) + '" title="View, print or download the checked paper">View paper</button>' : '<span class="small muted">No paper uploaded</span>') +
+          '<button type="button" class="btn btn-secondary btn-sm" data-question="' + h(e.id) + '" title="View, print or download the question paper">Question paper</button>' +
+          '</span></td></tr>';
       }).join('');
       var gpct = total ? got / total * 100 : null;
       return '<section class="card"><div class="card-head"><h3>' + h(g.name) + '</h3>' +
@@ -373,7 +379,60 @@
     document.getElementById('content').innerHTML = head(who() + ' | Published results only') +
       (html || '<section class="card">' + U.empty('results', 'No published results yet', 'Results and monthly tests will appear here once the school publishes them.') + '</section>');
     wireTabs();
+    /* download one image file from a data URL */
+    function downloadImage(url, name) {
+      var a = document.createElement('a');
+      a.href = url; a.download = name;
+      document.body.appendChild(a); a.click(); a.remove();
+    }
+    function fileBase(text) {
+      return String(text || 'paper').replace(/[^a-z0-9]+/gi, '-').replace(/^-+|-+$/g, '').toLowerCase() || 'paper';
+    }
+    function printImages(title, sub, urls) {
+      U.print(U.docHeader(ctx.settings, title, sub) + urls.map(function (u, i) {
+        return '<div class="' + (i ? 'pb' : '') + '"><p class="muted">Page ' + (i + 1) + ' of ' + urls.length +
+          '</p><img src="' + u + '" style="width:100%"></div>';
+      }).join(''), title);
+    }
+    /* question paper block for an exam: image + print/download, or graceful note */
+    function questionHtml(exam) {
+      if (!exam.questionImage) {
+        return '<div><h4 style="margin:8px 0 4px">Question paper</h4>' +
+          '<p class="small muted">Question paper not uploaded for this exam.</p></div>';
+      }
+      return '<div><div class="row-between" style="flex-wrap:wrap"><h4 style="margin:8px 0 4px">Question paper</h4>' +
+        '<span class="row" style="flex-wrap:wrap;gap:6px">' +
+        '<button type="button" class="btn btn-secondary btn-sm" data-q-print title="Print the question paper">Print</button>' +
+        '<button type="button" class="btn btn-secondary btn-sm" data-q-download title="Download the question paper image">Download</button>' +
+        '</span></div>' +
+        '<img class="paper-img" alt="Question paper" src="' + exam.questionImage +
+        '" style="width:100%;border:1px solid var(--border);border-radius:8px"></div>';
+    }
+    function wireQuestion(exam, subjectName) {
+      var pb = document.querySelector('[data-q-print]'), db = document.querySelector('[data-q-download]');
+      if (pb) pb.addEventListener('click', function () {
+        printImages(exam.name + ' question paper', subjectName + ' | ' + F.date(exam.date), [exam.questionImage]);
+      });
+      if (db) db.addEventListener('click', function () {
+        downloadImage(exam.questionImage, fileBase(exam.name + '-' + subjectName + '-question-paper') + '.jpg');
+      });
+    }
+
     document.getElementById('content').addEventListener('click', async function (ev) {
+      var qBtn = ev.target.closest('[data-question]');
+      if (qBtn) {
+        var exam = d.map.exams[qBtn.dataset.question];
+        if (!exam) return;
+        var subj = (d.map.subjects[exam.subjectId] || {}).name || '-';
+        U.modal({
+          title: exam.name + ' question paper', size: 'wide',
+          body: '<div class="stack"><div class="small muted">' + h(subj) + ' | ' + F.date(exam.date) + '</div>' +
+            questionHtml(exam) + '</div>',
+          actions: [{ label: 'Close', variant: 'primary', value: true }]
+        });
+        wireQuestion(exam, subj);
+        return;
+      }
       var btn = ev.target.closest('[data-paper]'); if (!btn) return;
       var scan = d.map.paperScans[btn.dataset.paper];
       /* privacy: the scan must belong to an enrollment this login may see
@@ -385,10 +444,32 @@
         '<div>' + (det.absent ? U.badge('Absent', 'absent') : det.marks === null ? 'Marks not entered' :
           '<b>' + det.marks + ' / ' + det.exam.totalMarks + '</b> ' + U.badge(F.pct(det.pct) + ' | Grade ' + det.grade, det.pct >= ctx.settings.passPercent ? 'present' : 'absent')) + '</div>' +
         (scan.remark ? '<div class="callout"><span><b>Teacher remark:</b> ' + h(scan.remark) + '</span></div>' : '') +
-        (pages.length ? pages.map(function (u, i) {
-          return '<div><div class="small muted">Page ' + (i + 1) + ' of ' + pages.length + '</div><img class="paper-img" alt="Paper page ' + (i + 1) + '" src="' + u + '" style="width:100%;border:1px solid var(--border);border-radius:8px"></div>';
-        }).join('') : U.empty('inbox', 'No pictures were added', 'The school has not uploaded the paper pages.')) + '</div>';
+        (pages.length
+          ? '<div class="row-between" style="flex-wrap:wrap"><h4 style="margin:8px 0 4px">Checked paper</h4>' +
+            '<span class="row" style="flex-wrap:wrap;gap:6px">' +
+            '<button type="button" class="btn btn-secondary btn-sm" data-p-print title="Print the checked paper">Print</button>' +
+            '<button type="button" class="btn btn-secondary btn-sm" data-p-download title="Download the checked paper image(s)">Download</button>' +
+            '</span></div>' +
+            pages.map(function (u, i) {
+              return '<div><div class="small muted">Page ' + (i + 1) + ' of ' + pages.length + '</div><img class="paper-img" alt="Paper page ' + (i + 1) + '" src="' + u + '" style="width:100%;border:1px solid var(--border);border-radius:8px"></div>';
+            }).join('')
+          : U.empty('inbox', 'No pictures were added', 'The school has not uploaded the paper pages.')) +
+        questionHtml(det.exam) + '</div>';
       U.modal({ title: det.exam.name + ' paper', body: body, size: 'wide', actions: [{ label: 'Close', variant: 'primary', value: true }] });
+      var pp = document.querySelector('[data-p-print]'), pd = document.querySelector('[data-p-download]');
+      if (pp) pp.addEventListener('click', function () {
+        printImages(det.exam.name + ' checked paper',
+          det.student.name + ' | ' + det.subject + ' | ' + F.date(det.exam.date), pages);
+      });
+      if (pd) pd.addEventListener('click', function () {
+        pages.forEach(function (u, i) {
+          setTimeout(function () {
+            downloadImage(u, fileBase(det.student.name + '-' + det.exam.name + '-' + det.subject) +
+              (pages.length > 1 ? '-page-' + (i + 1) : '') + '.jpg');
+          }, i * 350);
+        });
+      });
+      wireQuestion(det.exam, det.subject);
     });
   }
 

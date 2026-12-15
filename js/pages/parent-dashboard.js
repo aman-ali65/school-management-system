@@ -110,10 +110,10 @@
   }).join('');
   var announcements = '<section class="card"><div class="card-head"><h3>Announcements</h3>' +
     (ctx.can('announcements', 'view') ? '<a class="btn btn-secondary btn-sm" href="announcements.html' + allQuery + '">View all</a>' : '') +
-    '</div>' +
-    (newsRows ? '<ul class="list" style="padding:0 var(--s4) var(--s2)">' + newsRows + '</ul>'
+    '</div><div class="card-body">' +
+    (newsRows ? '<ul class="list">' + newsRows + '</ul>'
       : U.empty('announce', 'No announcements', 'School notices will appear here.')) +
-    '</section>';
+    '</div></section>';
 
   /* ---- children cards: the whole card opens the child's detail page
      (stretched link), the buttons stay clickable above it ---- */

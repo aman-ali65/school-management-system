@@ -13,7 +13,7 @@
   function visibleClasses() {
     var list = ctx.isAdmin
       ? d.classes.filter(function (c) { return ctx.allowedCampusIds.indexOf(c.campusId) >= 0; })
-      : ctx.viewClasses.slice();
+      : ctx.currentClasses.slice(); /* assigned campus(es) + explicit classes, current batch */
     return list.sort(function (a, b) {
       return String(F.batchName(b.sessionId)).localeCompare(String(F.batchName(a.sessionId))) ||
         String(ctx.campusName(a.campusId)).localeCompare(String(ctx.campusName(b.campusId))) ||

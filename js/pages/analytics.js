@@ -5,6 +5,7 @@
   var S = ED.storage, F = ED.fmt, U = ED.ui, I = ED.icons, h = F.esc, D = ED.data, C = ED.charts;
   var ctx = await D.context(session), settings = ctx.settings;
   var today = F.today(), thisMonth = F.monthKey(today);
+  var myClasses = ctx.isAdmin ? ctx.classes : ctx.viewClasses; /* teacher: own classes only */
   var d = await D.load(['attendance', 'exams', 'marks', 'students', 'subjects', 'gradingScale', 'feePayments', 'feeInvoices', 'expenses', 'expenseCategories', 'teachers', 'teacherAttendance', 'classes']);
   var stuCampus = {}; d.students.forEach(function (s) { stuCampus[s.id] = s.campusId || (d.map.classes[s.classId] || {}).campusId || ''; });
   var payInCampus = function (x) { return ctx.inSelectedCampus(stuCampus[x.studentId] || ''); };
@@ -13,7 +14,7 @@
 
   document.getElementById('content').innerHTML = U.pageHead('Analytics', ctx.isAdmin ? 'Attendance, results and money across the whole school.' : 'Attendance and results for your classes.', U.btn('Export summary CSV', { id: 'export' })) +
     '<div id="tabs"></div>';
-  var filtersHTML = '<div class="filters card card-pad">' + (ctx.isAdmin ? '<div class="field"><label for="a-b">Batch</label><select class="select" id="a-b"><option value="">All batches</option>' + ctx.batches.map(function (b) { return '<option value="' + b.id + '"' + (b.id === ctx.activeId ? ' selected' : '') + '>' + h(b.name) + (b.id === ctx.activeId ? ' (current)' : '') + '</option>'; }).join('') + '</select></div>' : '') + '<div class="field"><label for="a-p">Period</label><select class="select" id="a-p"><option value="month">This month</option><option value="30">Last 30 days</option><option value="all">Whole session</option></select></div><div class="field"><label for="a-c">Class</label><select class="select" id="a-c"><option value="">' + (ctx.isAdmin ? 'All classes' : 'All my classes') + '</option>' + U.options(ctx.classes, 'id', F.className) + '</select></div></div><div id="out"></div>';
+  var filtersHTML = '<div class="filters card card-pad">' + (ctx.isAdmin ? '<div class="field"><label for="a-b">Batch</label><select class="select" id="a-b"><option value="">All batches</option>' + ctx.batches.map(function (b) { return '<option value="' + b.id + '"' + (b.id === ctx.activeId ? ' selected' : '') + '>' + h(b.name) + (b.id === ctx.activeId ? ' (current)' : '') + '</option>'; }).join('') + '</select></div>' : '') + '<div class="field"><label for="a-p">Period</label><select class="select" id="a-p"><option value="month">This month</option><option value="30">Last 30 days</option><option value="all">Whole session</option></select></div><div class="field"><label for="a-c">Class</label><select class="select" id="a-c"><option value="">' + (ctx.isAdmin ? 'All classes' : 'All my classes') + '</option>' + U.options(myClasses, 'id', F.className) + '</select></div></div><div id="out"></div>';
 
   function overview(panel) {
     panel.innerHTML = filtersHTML;
@@ -25,9 +26,9 @@
     return F.monthKey(date) === thisMonth;
   }
   var bEl = document.getElementById('a-b');
-  function fillC() { var list = ctx.classes.filter(function (c) { return !bEl || !bEl.value || c.sessionId === bEl.value; }); cEl.innerHTML = '<option value="">' + (ctx.isAdmin ? 'All classes' : 'All my classes') + '</option>' + U.options(list, 'id', F.className); }
+  function fillC() { var list = myClasses.filter(function (c) { return !bEl || !bEl.value || c.sessionId === bEl.value; }); cEl.innerHTML = '<option value="">' + (ctx.isAdmin ? 'All classes' : 'All my classes') + '</option>' + U.options(list, 'id', F.className); }
   fillC();
-  function classSet() { return cEl.value ? [cEl.value] : ctx.classIds.filter(function (id) { var c = ctx.allClasses.filter(function (x) { return x.id === id; })[0]; return !bEl || !bEl.value || (c && c.sessionId === bEl.value); }); }
+  function classSet() { return cEl.value && ctx.canAccess(cEl.value) ? [cEl.value] : ctx.classIds.filter(function (id) { var c = ctx.allClasses.filter(function (x) { return x.id === id; })[0]; return !bEl || !bEl.value || (c && c.sessionId === bEl.value); }); }
   function paint() {
     var classes = classSet(), cn = function (id) { return F.className(ctx.allClasses.filter(function (c) { return c.id === id; })[0]); };
     var att = d.attendance.filter(function (a) { return classes.indexOf(a.classId) >= 0 && inPeriod(a.date); });

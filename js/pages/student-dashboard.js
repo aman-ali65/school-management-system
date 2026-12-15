@@ -35,7 +35,12 @@
   })
     .sort(function (a, b) { return b.createdAt.localeCompare(a.createdAt); }).slice(0, 4);
   var newsRows = news.map(function (a) {
-    return '<li class="list-item"><div><div class="list-title">' + h(a.title) + '</div><div class="list-sub">' + h(a.body) + '</div></div></li>';
+    var label = a.audience === 'all' ? 'Everyone' : a.audience === cur.classId
+      ? 'Class ' + (cls ? F.className(cls) : '') : campus ? campus.name + ' campus' : 'School';
+    return '<li class="list-item"><div><div class="list-title">' + h(a.title) + '</div>' +
+      '<div class="list-sub">' + h(a.body) + '</div>' +
+      '<div class="list-sub">' + h(a.createdByName || '') + (a.createdByName ? ' | ' : '') + F.date(a.createdAt) + '</div></div>' +
+      U.badge(label, 'primary') + '</li>';
   }).join('');
 
   document.getElementById('content').innerHTML =
@@ -46,9 +51,11 @@
       U.stat('Attendance', attPct === null ? '-' : F.pct(attPct), 'This batch', attPct === null ? '' : (attPct >= ctx.settings.attendanceThreshold ? 'good' : 'bad')) +
       U.stat('Fees pending', F.currency(pending), pending ? 'Please clear at the office' : 'All clear', pending ? 'bad' : 'good') +
     '</section>' +
-    '<section class="card"><div class="card-head"><h3>Announcements</h3></div>' +
+    '<section class="card"><div class="card-head"><h3>Announcements</h3>' +
+    (ctx.can('announcements', 'view') ? '<a class="btn btn-secondary btn-sm" href="announcements.html">View all</a>' : '') +
+    '</div><div class="card-body">' +
     (newsRows ? '<ul class="list">' + newsRows + '</ul>' : U.empty('announce', 'No announcements', 'Notices for your class will appear here.')) +
-    '</section>' +
+    '</div></section>' +
     '<section class="card card-pad"><div class="row" style="flex-wrap:wrap;gap:8px">' +
     (ctx.can('attendance', 'view') ? '<a class="btn btn-secondary" href="attendance.html">My attendance</a>' : '') +
     (ctx.can('results', 'view') ? '<a class="btn btn-secondary" href="results.html">My results and papers</a>' : '') +

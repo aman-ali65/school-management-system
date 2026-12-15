@@ -13,21 +13,23 @@
   var byKey = {};
   d.rolePermissions.forEach(function (r) { byKey[r.role + '|' + r.module] = r; });
 
+  function actionLabel(action) { return action[0].toUpperCase() + action.slice(1); }
   function cell(role, module, action) {
-    var row = byKey[role + '|' + module];
+    var row = byKey[role + '|' + module.id];
     var on = row && row[action];
-    return '<td class="num"><label class="check"><input type="checkbox" data-perm="' + role + '|' + module + '|' + action + '"' +
-      (on ? ' checked' : '') + ' aria-label="' + h(D.ROLE_LABELS[role] + ' can ' + action + ' ' + module) + '"></label></td>';
+    var tip = actionLabel(action) + ' \u2014 ' + D.ROLE_LABELS[role] + ' \u2014 ' + module.label;
+    return '<td title="' + h(tip) + '"><label class="check" title="' + h(tip) + '"><input type="checkbox" title="' + h(tip) + '" data-perm="' + role + '|' + module.id + '|' + action + '"' +
+      (on ? ' checked' : '') + ' aria-label="' + h(tip) + '"></label></td>';
   }
   var matrix = ROLES.map(function (role) {
     var rows = D.MODULES.map(function (m) {
-      return '<tr><td class="td-title" data-label="Module">' + h(m[1]) + '</td>' +
-        ACTIONS.map(function (a) { return cell(role, m[0], a); }).join('') + '</tr>';
+      return '<tr><td class="td-title" data-label="Module" title="' + h(m[1] + ' \u2014 ' + D.ROLE_LABELS[role]) + '">' + h(m[1]) + '</td>' +
+        ACTIONS.map(function (a) { return cell(role, { id: m[0], label: m[1] }, a); }).join('') + '</tr>';
     }).join('');
-    return '<section class="card"><div class="card-head"><h3>' + h(D.ROLE_LABELS[role]) + '</h3>' +
+    return '<section class="card"><div class="card-head"><h3 title="' + h('Permissions \u2014 ' + D.ROLE_LABELS[role]) + '">' + h(D.ROLE_LABELS[role]) + '</h3>' +
       U.badge(role === 'admin' ? 'Campus admins' : role === 'teacher' ? 'Own classes' : 'Own data only') + '</div>' +
-      '<div class="table-wrap"><table class="table"><thead><tr><th>Module</th>' +
-      ACTIONS.map(function (a) { return '<th class="num">' + a[0].toUpperCase() + a.slice(1) + '</th>'; }).join('') +
+      '<div class="table-wrap"><table class="table perm-matrix"><thead><tr><th title="' + h('Module \u2014 ' + D.ROLE_LABELS[role]) + '">Module</th>' +
+      ACTIONS.map(function (a) { return '<th title="' + h(actionLabel(a) + ' \u2014 ' + D.ROLE_LABELS[role]) + '">' + actionLabel(a) + '</th>'; }).join('') +
       '</tr></thead><tbody>' + rows + '</tbody></table></div></section>';
   }).join('');
 

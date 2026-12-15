@@ -86,10 +86,18 @@
   /* Who is logged in and what they may touch.
      - Super admin: every campus, may view "all" or one campus (topbar switcher).
      - Admin: only the campuses the super admin assigned; views one at a time.
-     - Teacher: classes/subjects assigned in the CURRENT batch (unchanged).
+       No assigned campus = no campus access (users.js requires a campus).
+     - Teacher: assigned campus(es) from the teacher record (campusId/campusIds)
+       plus any user-level campusIds. Narrow access (ctx.classes / classIds /
+       canAccess / viewClasses) is only classes they teach or are class teacher
+       of in the CURRENT batch -- an explicit assignment in another campus is
+       honoured, but nothing else from that campus leaks. Broad campus scope
+       (ctx.scopedClasses / currentClasses / inScope) is every class in an
+       assigned campus plus those explicit classes, for lists like timings
+       and timetable.
      - Student/parent: only their own / their children's enrollments.
-     ctx.classes and ctx.currentClasses follow the selected campus for admin/super;
-     ctx.allClasses always holds every class (name lookups). */
+     ctx.classes follows the selected campus for admin/super;
+     ctx.allClasses always holds every class (name lookups only). */
   function context(session) {
     return Promise.all([settings(), S.getAll('classes'), S.getAll('assignments'), S.getAll('subjects'),
       S.getAll('sessions'), S.getAll('campuses'), S.getAll('rolePermissions'), S.getAll('users'),
@@ -117,19 +125,21 @@
       if (isSuper) allowedCampusIds = allCampusIds.slice();
       else if (session.role === 'admin') {
         allowedCampusIds = (session.campusIds || []).filter(function (id) { return campusById[id]; });
-        if (!allowedCampusIds.length) allowedCampusIds = allCampusIds.slice(); /* legacy admin: keep access */
       } else if (session.role === 'teacher') {
         var tch = teachers.filter(function (t) { return t.id === session.teacherId; })[0];
-        allowedCampusIds = tch && tch.campusId ? [tch.campusId] : [];
+        allowedCampusIds = [];
+        ((tch && tch.campusIds) || []).concat(tch && tch.campusId ? [tch.campusId] : [], session.campusIds || [])
+          .forEach(function (id) { if (campusById[id] && allowedCampusIds.indexOf(id) < 0) allowedCampusIds.push(id); });
       } else allowedCampusIds = [];
 
       var stored = null;
       try { stored = localStorage.getItem('edudesk:campus'); } catch (e) {}
       var selectedCampusId;
       if (isSuper) selectedCampusId = (stored === 'all' || campusById[stored]) ? stored : 'all';
-      else if (session.role === 'admin') selectedCampusId = allowedCampusIds.indexOf(stored) >= 0 ? stored : (allowedCampusIds[0] || 'all');
-      else selectedCampusId = allowedCampusIds[0] || 'all';
-      var inCampus = function (c) { return selectedCampusId === 'all' || !c.campusId || c.campusId === selectedCampusId; };
+      else if (session.role === 'admin' || session.role === 'teacher')
+        selectedCampusId = allowedCampusIds.indexOf(stored) >= 0 && session.role === 'admin' ? stored : (allowedCampusIds[0] || '');
+      else selectedCampusId = 'all'; /* student/parent: own enrollments, campuses filled below */
+      var inCampus = function (c) { return selectedCampusId === 'all' || c.campusId === selectedCampusId; };
 
       var isCurrent = function (c) { return !c.sessionId || c.sessionId === activeId; };
       var current = {}; classes.forEach(function (c) { if (isCurrent(c)) current[c.id] = true; });
@@ -141,8 +151,9 @@
         mine = allAsg.filter(function (a) { return ids.indexOf(a.classId) >= 0; });
       } else if (session.role === 'teacher') {
         mine = allAsg.filter(function (a) { return a.teacherId === session.teacherId && current[a.classId]; });
-        ids = mine.map(function (a) { return a.classId; }).filter(function (x, i, a) { return a.indexOf(x) === i; });
         ownIds = classes.filter(function (c) { return c.classTeacherId === session.teacherId && isCurrent(c); }).map(function (c) { return c.id; });
+        ids = mine.map(function (a) { return a.classId; }).concat(ownIds)
+          .filter(function (x, i, a) { return a.indexOf(x) === i; });
       } else {
         /* student: own enrollments; parent: children sharing the father CNIC */
         var mineRows = students.filter(function (x) {
@@ -155,7 +166,12 @@
         var seenC = {};
         mineRows.forEach(function (x) { if (x.campusId && !seenC[x.campusId]) { seenC[x.campusId] = 1; allowedCampusIds.push(x.campusId); } });
       }
-      var viewIds = ids.concat(ownIds.filter(function (x) { return ids.indexOf(x) < 0; }));
+      var viewIds = ids.slice();
+      /* broad campus scope: assigned campuses + explicit classes (teacher);
+         selected campus (admin/super); own enrollments (student/parent) */
+      var scopedIds = session.role === 'teacher'
+        ? classes.filter(function (c) { return allowedCampusIds.indexOf(c.campusId) >= 0 || ids.indexOf(c.id) >= 0; }).map(function (c) { return c.id; })
+        : ids.slice();
       function byIds(list) { return classes.filter(function (c) { return list.indexOf(c.id) >= 0; }); }
 
       var permMap = {};
@@ -175,8 +191,11 @@
         campusName: function (id) { return (campusById[id] || {}).name || ''; },
         can: can,
         inSelectedCampus: function (campusId) { return selectedCampusId === 'all' || campusId === selectedCampusId; },
+        inAllowedCampus: function (campusId) { return isSuper || allowedCampusIds.indexOf(campusId) >= 0; },
         classes: byIds(ids), allClasses: classes,
-        currentClasses: isAdmin ? classes.filter(function (c) { return isCurrent(c) && inCampus(c); }) : classes.filter(isCurrent),
+        scopedClasses: byIds(scopedIds), scopedClassIds: scopedIds,
+        inScope: function (classId) { return scopedIds.indexOf(classId) >= 0; },
+        currentClasses: byIds(scopedIds).filter(isCurrent),
         subjects: subjects, assignments: mine, classIds: ids,
         viewClasses: byIds(viewIds), viewClassIds: viewIds,
         canAccess: function (classId) { return ids.indexOf(classId) >= 0; },

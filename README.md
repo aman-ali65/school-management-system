@@ -16,6 +16,14 @@ Double-click `index.html`. No server, no build. Everything is saved in the brows
 
 "Reset demo data" is on the login page and in Admin > Backup.
 
+## What changed in version 5.6.0 (teacher campus scoping, merged marks + paper upload, tooltips)
+- **Teacher campus scoping**: a teacher sees only their assigned campus(es) and the classes they teach or are class teacher of — classes, attendance, results, timings, timetable, analytics, students, fingerprint and announcements. Other campuses' classes do not appear until the teacher is assigned that campus/class (an explicit cross-campus assignment by the super admin grants that one class). Campus admins likewise see only their assigned campuses. Seed assignments no longer cross campuses, and existing saved data migrates the untouched seed assignments.
+- **Marks entry and checked-paper upload are one flow**: the teacher/admin exam page marks table has a **Checked paper** column per student (thumbnail, Upload paper / Add pages / View / Replace / Remove) next to the marks inputs; unsaved typed marks survive an upload. The separate "Upload result photos" page/menu is gone (old links redirect to Results). The Student papers tab, parent links, WhatsApp and mark-list photo OCR mock remain.
+- **Paper print/download**: student and parent **View paper** now offers **Print** and **Download** for the checked paper, plus a **Question paper** button on every result row (view/print/download the exam's question paper picture, or "Question paper not uploaded" when none). Admin/teacher paper view has the same print/download.
+- **Tooltips**: permission-matrix cells show "Edit — Teacher — Students" style tooltips and the matrix columns are center-aligned; parent/student attendance-calendar days show date, status and check-in/check-out times (or "Check-out pending") on hover.
+- **Student dashboard announcements** card padding/layout fixed to match the rest of the app (audience badge, byline, View all).
+- **Wide-screen frame**: on very wide monitors the app frame (sidebar + content) is capped at about 1680px and centred with the grey background on both sides, so the floating white cards keep their proportions; laptop and mobile layouts are unchanged.
+
 ## What changed in version 5.5.0 (daily attendance, fingerprint check-in/out, parent portal)
 - **Attendance is once a day, not subject by subject.** One record per student per day (Present/Absent/Late/Leave) for marking, reports, dashboards, notifications ("Attendance pending for class X", once per class) and the student/parent portals (calendar + paginated daily records with check-in/out times). Old subject-wise records are collapsed to one daily record automatically, keeping check-in/out times.
 - **Fingerprint check-in/check-out** with one button: first scan checks in, second scan checks out. Check-out within 3 hours = **Leave**; late check-in (after school start + grace, Settings > Rules, default 08:00 + 15 minutes) = **Late**; check-out after more than 3 hours = **Present**; forgetting to check out stays Present/Late with a "Check-out pending" badge. Manual attendance and fingerprint share the same daily record; admin can reset a mark. Demo only: the button simulates the scan.
@@ -100,7 +108,7 @@ Settings (school, campuses, batches, holidays, teacher permissions, printing/the
 
 ## Teacher pages
 Dashboard, Students (own classes; add/edit only if admin allows), Attendance (own classes, today only), Fingerprint attendance (demo scan),
-Marks entry, Upload result photos, Analytics, Announcements.
+Marks entry (with checked-paper upload in the same table), Analytics, Announcements.
 
 ## Student and Parent pages
 Student: Dashboard, My attendance, My results (with papers), My fees, Announcements - own record only.

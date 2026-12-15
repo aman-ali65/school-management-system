@@ -79,14 +79,16 @@
     put('classes', classes);
 
     var mkAsg = function (list, prefix, ses) { return list.map(function (a, i) { return { id: prefix + (i + 1), teacherId: a[0], classId: a[1], subjectId: a[2], sessionId: ses }; }); };
+    /* assignments stay inside each teacher's own campus: a Senior Boys
+       teacher must not see Senior Girls classes (and vice versa) */
     var asg26 = mkAsg([
-      ['tch-1', 'cls-9a', 'sub-3'], ['tch-1', 'cls-9b', 'sub-3'], ['tch-1', 'cls-9a', 'sub-4'], ['tch-1', 'cls-10a', 'sub-4'],
-      ['tch-2', 'cls-9a', 'sub-1'], ['tch-2', 'cls-9b', 'sub-1'], ['tch-2', 'cls-10a', 'sub-1'],
-      ['tch-3', 'cls-9a', 'sub-6'], ['tch-3', 'cls-10a', 'sub-6'], ['tch-3', 'cls-9b', 'sub-5'],
+      ['tch-1', 'cls-9a', 'sub-3'], ['tch-1', 'cls-10a', 'sub-3'], ['tch-1', 'cls-9a', 'sub-4'], ['tch-1', 'cls-10a', 'sub-4'],
+      ['tch-2', 'cls-9b', 'sub-2'], ['tch-2', 'cls-9b', 'sub-1'], ['tch-2', 'cls-9b', 'sub-3'],
+      ['tch-3', 'cls-9a', 'sub-6'], ['tch-3', 'cls-10a', 'sub-6'], ['tch-3', 'cls-9a', 'sub-5'],
       ['tch-4', 'cls-6a', 'sub-3'], ['tch-4', 'cls-6a', 'sub-1'], ['tch-4', 'cls-6a', 'sub-6'],
       ['tch-5', 'cls-6b', 'sub-1'], ['tch-5', 'cls-6b', 'sub-2'], ['tch-5', 'cls-6b', 'sub-3']
     ], 'asg-', 'ses-2026');
-    var asg25 = mkAsg([['tch-1', 'cls25-9a', 'sub-3'], ['tch-1', 'cls25-9b', 'sub-3'], ['tch-2', 'cls25-9a', 'sub-1'], ['tch-2', 'cls25-9b', 'sub-1']], 'asg25-', 'ses-2025');
+    var asg25 = mkAsg([['tch-1', 'cls25-9a', 'sub-3'], ['tch-1', 'cls25-9a', 'sub-4'], ['tch-2', 'cls25-9b', 'sub-2'], ['tch-2', 'cls25-9b', 'sub-1']], 'asg25-', 'ses-2025');
     put('assignments', asg25.concat(asg26));
     /* father CNIC of per-1 (Ali Raza, 9-A Senior Boys); his siblings are in
        9-B Senior Girls, 6-A Junior Boys and 6-B Junior Girls, so the demo
@@ -730,17 +732,60 @@
     if (changed) S._writeList('exams', exams);
   }
 
+  /* Demo seed once assigned teachers across campuses (e.g. the Senior Boys
+     teacher taught Maths in Senior Girls 9-B, so 9-B showed in his classes).
+     Retarget only the untouched seed assignment rows to the same-campus
+     replacement; anything an admin changed or created is left alone, so a
+     deliberate cross-campus assignment still works. Seed timetable rows for
+     the old combos follow, unless that would clash the teacher. Exams/marks
+     are history and are not moved. */
+  function ensureCampusAssignments() {
+    var S = ED.storage, now = new Date().toISOString();
+    var fix = [
+      ['asg-2', 'tch-1', 'cls-9b', 'sub-3', 'cls-10a', 'sub-3'],
+      ['asg-5', 'tch-2', 'cls-9a', 'sub-1', 'cls-9b', 'sub-2'],
+      ['asg-7', 'tch-2', 'cls-10a', 'sub-1', 'cls-9b', 'sub-3'],
+      ['asg-10', 'tch-3', 'cls-9b', 'sub-5', 'cls-9a', 'sub-5'],
+      ['asg25-2', 'tch-1', 'cls25-9b', 'sub-3', 'cls25-9a', 'sub-4'],
+      ['asg25-3', 'tch-2', 'cls25-9a', 'sub-1', 'cls25-9b', 'sub-2']
+    ];
+    var asg = S._readList('assignments'), classes = S._readList('classes');
+    if (!asg.length || !classes.length) return;
+    var changed = false;
+    fix.forEach(function (f) {
+      var row = asg.filter(function (a) { return a.id === f[0] && a.teacherId === f[1] && a.classId === f[2] && a.subjectId === f[3]; })[0];
+      if (!row || !classes.some(function (c) { return c.id === f[4]; })) return;
+      var dup = asg.some(function (a) { return a.id !== row.id && a.teacherId === f[1] && a.classId === f[4] && a.subjectId === f[5]; });
+      if (dup) { asg = asg.filter(function (a) { return a.id !== row.id; }); }
+      else { row.classId = f[4]; row.subjectId = f[5]; row.updatedAt = now; }
+      changed = true;
+    });
+    if (changed) S._writeList('assignments', asg);
+    var tt = S._readList('timetable'), ttChanged = false;
+    fix.slice(0, 4).forEach(function (f) {
+      tt = tt.filter(function (t) {
+        if (!(t.teacherId === f[1] && t.classId === f[2] && t.subjectId === f[3])) return true;
+        ttChanged = true;
+        var clash = tt.some(function (x) { return x !== t && x.teacherId === f[1] && x.day === t.day && x.period === t.period; });
+        if (clash) return false;
+        t.classId = f[4]; t.subjectId = f[5]; t.updatedAt = now;
+        return true;
+      });
+    });
+    if (ttChanged) S._writeList('timetable', tt);
+  }
+
   window.ED = window.ED || {};
   ED.seed = {
     VERSION: VERSION,
     ensure: function () {
       var v = localStorage.getItem(FLAG);
-      if (v === VERSION) { ensurePermissionRows(); ensurePortalAnalytics(); ensureMonthlyDemo(); ensureDailyPayments(); ensureDailyAttendance(); ensureClassTimings(); ensureDemoParent(); ensureCampusRoles(); ensureExamCampus(); return Promise.resolve(); }
+      if (v === VERSION) { ensurePermissionRows(); ensurePortalAnalytics(); ensureMonthlyDemo(); ensureDailyPayments(); ensureDailyAttendance(); ensureClassTimings(); ensureDemoParent(); ensureCampusRoles(); ensureExamCampus(); ensureCampusAssignments(); return Promise.resolve(); }
       if (v === '2') { migrate2to3(); migrate3to4(); migrate4to5(); localStorage.setItem(FLAG, VERSION); }
       else if (v === '3') { migrate3to4(); migrate4to5(); localStorage.setItem(FLAG, VERSION); }
       else if (v === '4') { migrate4to5(); localStorage.setItem(FLAG, VERSION); }
       else build();
-      ensurePermissionRows(); ensurePortalAnalytics(); ensureMonthlyDemo(); ensureDailyPayments(); ensureDailyAttendance(); ensureClassTimings(); ensureDemoParent(); ensureCampusRoles(); ensureExamCampus();
+      ensurePermissionRows(); ensurePortalAnalytics(); ensureMonthlyDemo(); ensureDailyPayments(); ensureDailyAttendance(); ensureClassTimings(); ensureDemoParent(); ensureCampusRoles(); ensureExamCampus(); ensureCampusAssignments();
       return Promise.resolve();
     },
     reset: function () {

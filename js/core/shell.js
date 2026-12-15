@@ -49,8 +49,7 @@
         ['fingerprint', 'Fingerprint attendance', 'fingerprint', 'teacher/fingerprint.html', 0],
         ['timings', 'Class timings', 'timetable', 'teacher/timings.html', 0]] },
       { g: 'Results', items: [
-        ['results', 'Marks entry', 'results', 'teacher/results.html', 0],
-        ['upload-result', 'Upload result photos', 'upload', 'teacher/upload-result.html', 0]] },
+        ['results', 'Marks entry', 'results', 'teacher/results.html', 0]] },
       { g: 'Insights', items: [['analytics', 'Analytics', 'analytics', 'teacher/analytics.html', 0]] },
       { g: 'Communication', items: [['announcements', 'Announcements', 'announce', 'teacher/announcements.html', 0]] }
     ],
@@ -75,7 +74,7 @@
   };
   MENUS.superadmin = MENUS.admin;
   /* menu ids that share a permission-matrix module */
-  var MODULE_OF = { 'upload-result': 'results', profile: 'dashboard' };
+  var MODULE_OF = { profile: 'dashboard' };
   function moduleOf(id) { return MODULE_OF[id] || id; }
 
   function isDesktop() { return window.matchMedia('(min-width: 1024px)').matches; }
@@ -147,7 +146,7 @@
         '<div class="sb-user" title="' + F.esc(session.name + ' — ' + roleLine) + '"><span class="avatar">' + F.esc(F.initials(session.name)) + '</span>' +
         '<div class="sb-user-text"><div class="sb-user-name">' + F.esc(session.name) + '</div><div class="sb-user-role">' + F.esc(roleLine) + '</div></div></div>' +
         '<button type="button" class="sb-collapse" id="sb-collapse" aria-expanded="true" title="Collapse sidebar (Ctrl+B)">' + I.svg('chevronsLeft', 18) + '<span class="sb-label">Collapse</span></button>' +
-        '<div class="sb-label small muted" style="padding:0 10px 4px">Version 5.5.0</div>' +
+        '<div class="sb-label small muted" style="padding:0 10px 4px">Version 5.6.0</div>' +
       '</div>';
   }
 

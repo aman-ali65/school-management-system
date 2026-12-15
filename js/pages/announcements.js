@@ -22,7 +22,7 @@
     }).join('') : '<div class="card">' + U.empty('announce', 'No announcements yet', 'Use New announcement to post one.') + '</div>';
   }
   async function edit(a) {
-    var opts = (ctx.isAdmin ? [{ value: 'all', label: 'Everyone' }].concat(ctx.campuses.map(function (c) { return { value: c.id, label: c.name + ' campus' }; })) : []).concat(ctx.classes.filter(function (c) { return !ctx.isAdmin || c.sessionId === ctx.activeId; }).map(function (c) { return { value: c.id, label: 'Class ' + F.className(c) }; }));
+    var opts = (ctx.isAdmin ? [{ value: 'all', label: 'Everyone' }].concat(ctx.campuses.map(function (c) { return { value: c.id, label: c.name + ' campus' }; })) : []).concat((ctx.isAdmin ? ctx.classes : ctx.viewClasses).filter(function (c) { return c.sessionId === ctx.activeId; }).map(function (c) { return { value: c.id, label: 'Class ' + F.className(c) }; }));
     var v = await U.form({ title: a ? 'Edit announcement' : 'New announcement', size: 'wide', value: a || { audience: opts[0] ? opts[0].value : '' }, fields: [{ name: 'title', label: 'Title', required: true, full: true }, { name: 'audience', label: 'Audience', type: 'select', required: true, options: opts, full: true }, { name: 'body', label: 'Message', type: 'textarea', required: true }] });
     if (!v) return;
     if (a) await S.update('announcements', a.id, v); else await S.insert('announcements', Object.assign({ createdBy: session.userId, createdByName: session.name, createdAt: new Date().toISOString() }, v));

@@ -21,7 +21,7 @@
   var absentIds = att.filter(function (a) { return a.status === 'A'; }).map(function (a) { return a.studentId; })
     .filter(function (x, i, a) { return a.indexOf(x) === i && stuById[x]; });
   var myExams = d.exams.filter(function (e) { return ctx.canAccess(e.classId) && ctx.teachesSubject(e.classId, e.subjectId) && (e.status === 'pending' || e.status === 'extracted'); });
-  var news = d.announcements.filter(function (a) { return a.audience === 'all' || ctx.canView(a.audience); }).sort(function (a, b) { return b.createdAt.localeCompare(a.createdAt); }).slice(0, 4);
+  var news = d.announcements.filter(function (a) { return a.audience === 'all' || ctx.canView(a.audience) || ctx.allowedCampusIds.indexOf(a.audience) >= 0; }).sort(function (a, b) { return b.createdAt.localeCompare(a.createdAt); }).slice(0, 4);
 
   var classRows = myClasses.map(function (c) {
     var recs = attByClass[c.id] || [], pend = !!pendingIds[c.id];
@@ -33,7 +33,7 @@
   }).join('');
 
   /* class teacher: read-only summary of the whole class today */
-  var own = ctx.allClasses.filter(function (c) { return ctx.isClassTeacherOf(c.id) || c.classTeacherId === ctx.teacherId; });
+  var own = ctx.viewClasses.filter(function (c) { return ctx.isClassTeacherOf(c.id) && (!c.sessionId || c.sessionId === ctx.activeId); });
   var ownCards = own.map(function (c) {
     var recs = d.attendance.filter(function (a) { return a.date === today && a.classId === c.id; });
     var pc = D.attPct(recs);
@@ -41,7 +41,7 @@
   }).join('');
 
   /* prominent campus banner: teacher, campus and classes */
-  var myCampus = (ctx.campuses[0] && ctx.campuses[0].name) ||
+  var myCampus = ctx.campuses.map(function (c) { return c.name; }).join(', ') ||
     (myClasses[0] ? ctx.campusName(myClasses[0].campusId) : '');
   var banner = 'Teacher' + (myCampus ? ' — ' + myCampus + ' campus' : '') +
     (myClasses.length ? ' | Classes: ' + myClasses.map(function (c) { return F.className(c); }).join(', ') : '');

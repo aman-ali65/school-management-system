@@ -1,7 +1,12 @@
 /* ---------- Shell: floating sidebar + main column ---------- */
+/* Wide screens: cap the app frame (sidebar + content) at ~1680px and centre it,
+   so the floating white cards keep their proportions on large monitors with the
+   grey page background showing equally on both sides. Below that width the inset
+   is just the normal gap, so laptop/mobile layouts are unchanged. */
+:root { --frame-inset: max(var(--gap), calc(50% - 828px)); }
 .sidebar {
   position: fixed;
-  top: var(--gap); left: var(--gap); bottom: var(--gap);
+  top: var(--gap); left: var(--frame-inset); bottom: var(--gap);
   width: var(--sb-w);
   z-index: 40;
   display: flex; flex-direction: column;
@@ -51,7 +56,8 @@
 }
 
 .main-col {
-  margin-left: calc(var(--sb-w) + var(--gap) * 2);
+  margin-left: calc(var(--frame-inset) + var(--sb-w) + var(--gap));
+  margin-right: calc(var(--frame-inset) - var(--gap));
   padding: 0 var(--gap) var(--s5) 0;
   min-width: 0;
   transition: margin-left .2s ease;

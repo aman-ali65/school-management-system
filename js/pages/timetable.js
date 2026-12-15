@@ -1,7 +1,18 @@
 (async function () {
   var session = await ED.shell.init({ role: 'admin', active: 'timetable' });
   if (!session) return;
-  var S = ED.storage, F = ED.fmt, U = ED.ui, h = F.esc, A = ED.audit;
+  var S = ED.storage, F = ED.fmt, U = ED.ui, h = F.esc, A = ED.audit, D = ED.data;
+  var ctx = await D.context(session);
+  var canEdit = ctx.can('timetable', 'edit');
+  /* scoped: admin/super = selected campus, teacher = assigned campus(es)
+     plus explicitly assigned classes; never other campuses */
+  function scopedClasses() { return ctx.currentClasses; }
+  function scopedTeachers() {
+    return d.teachers.filter(function (t) {
+      return ctx.isSuper || t.id === ctx.teacherId ||
+        (ctx.isAdmin ? ctx.inSelectedCampus(t.campusId || '') : ctx.inAllowedCampus(t.campusId || ''));
+    });
+  }
   var DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], PERIODS = [[1, '08:00'], [2, '08:45'], [3, '09:30'], [4, '10:15'], ['b', 'Break'], [5, '11:15'], [6, '12:00'], [7, '12:45']];
   var d, mode = 'class', selDay = Math.min(6, Math.max(1, new Date().getDay() || 1));
   async function fetchAll() { d = await ED.data.load(['timetable', 'classes', 'teachers', 'subjects', 'assignments']); }
@@ -14,7 +25,7 @@
     '<section class="card"><div class="table-wrap card-pad" id="grid"></div></section>';
   var modeEl = document.getElementById('mode'), whoEl = document.getElementById('who');
   function fillWho() {
-    var list = modeEl.value === 'class' ? d.classes.slice().sort(function (a, b) { var act = F._batch ? F._batch.active : ''; return (b.sessionId === act) - (a.sessionId === act); }).map(function (c) { return [c.id, 'Class ' + F.className(c)]; }) : d.teachers.map(function (t) { return [t.id, t.name]; });
+    var list = modeEl.value === 'class' ? scopedClasses().map(function (c) { return [c.id, 'Class ' + F.className(c) + (ctx.campuses.length > 1 ? ' (' + ctx.campusName(c.campusId) + ')' : '')]; }) : scopedTeachers().map(function (t) { return [t.id, t.name]; });
     var prev = whoEl.value;
     whoEl.innerHTML = list.map(function (x) { return '<option value="' + h(x[0]) + '">' + h(x[1]) + '</option>'; }).join('');
     if (list.some(function (x) { return x[0] === prev; })) whoEl.value = prev;
@@ -53,7 +64,7 @@
       validate: function (x) {
         var a = d.map.assignments[x.asg];
         var clash = d.timetable.filter(function (t) { return t.day === day && t.period === period && t.teacherId === a.teacherId && t.classId !== classId; })[0];
-        return clash ? d.map.teachers[a.teacherId].name + ' already teaches class ' + F.className(d.map.classes[clash.classId]) + ' in this period.' : null;
+        return clash ? d.map.teachers[a.teacherId].name + ' already teaches ' + (ctx.inScope(clash.classId) ? 'class ' + F.className(d.map.classes[clash.classId]) : 'another class') + ' in this period.' : null;
       }
     });
     if (v === null) return;
@@ -65,6 +76,7 @@
   }
   document.getElementById('grid').addEventListener('click', async function (e) {
     var b = e.target.closest('.slot[data-day]'); if (!b) return;
+    if (!canEdit) return U.toast('The timetable is view-only for you.', 'info');
     var day = +b.dataset.day, p = +b.dataset.p;
     if (modeEl.value !== 'class') return U.toast('Switch to Class view to edit lessons.', 'info');
     var cur = slot(day, p);
